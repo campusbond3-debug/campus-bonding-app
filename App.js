@@ -38,6 +38,7 @@ export default function App() {
 
   async function checkSessionAndRoute() {
     try {
+      // ১. সেশন চেক
       const { data: { session }, error: sessionError } = await supabase.auth.getSession();
 
       if (sessionError || !session) {
@@ -45,6 +46,7 @@ export default function App() {
         return;
       }
 
+      // ২. প্রোফাইল স্ট্যাটাস চেক
       const { data: profile, error: profileError } = await supabase
         .from('profiles')
         .select('is_approved, is_suspended, role, account_type')
@@ -57,13 +59,17 @@ export default function App() {
       }
 
       if (profile?.is_suspended) {
+        // সাসপেন্ডেড ইউজার হলে অটো লগআউট
         await supabase.auth.signOut();
         setInitialRoute('Welcome');
       } else if (profile && profile.is_approved === false) {
+        // Teacher/TA এবং অনুমোদনের অপেক্ষায় থাকলে
         setInitialRoute('PendingApproval');
       } else if (!profile || !profile.role) {
+        // প্রোফাইল বা রোল না থাকলে
         setInitialRoute('RoleSelection');
       } else {
+        // সব ঠিক থাকলে সরাসরি হোমে
         setInitialRoute('Home');
       }
     } catch (error) {
@@ -71,6 +77,7 @@ export default function App() {
     }
   }
 
+  // সেশন চেক হওয়া পর্যন্ত লোডিং স্ক্রিন
   if (!initialRoute) {
     return (
       <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: '#f8fafc' }}>

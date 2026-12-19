@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { 
   StyleSheet, Text, View, SafeAreaView, FlatList, TouchableOpacity, 
-  Alert, ActivityIndicator, Platform 
+  Alert, ActivityIndicator, Platform, Modal 
 } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import { supabase } from '../lib/supabase';
@@ -11,20 +11,39 @@ export default function EventsScreen({ navigation }) {
   const [events, setEvents] = useState([]);
   const [loading, setLoading] = useState(true);
   const [currentUserId, setCurrentUserId] = useState(null);
+  const [isModerator, setIsModerator] = useState(false);
+  const [myRsvps, setMyRsvps] = useState({});
+  const [rsvpCounts, setRsvpCounts] = useState({});
+
+  // Attendee Modal
+  const [attendeeModalVisible, setAttendeeModalVisible] = useState(false);
+  const [attendees, setAttendees] = useState([]);
+  const [attendeesLoading, setAttendeesLoading] = useState(false);
+  const [attendeeEventTitle, setAttendeeEventTitle] = useState('');
 
   useFocusEffect(
     React.useCallback(() => {
-      fetchEvents();
+      fetchAll();
     }, [])
   );
 
-  async function fetchEvents() {
+  async function fetchAll() {
     try {
       setLoading(true);
       const { data: { user } } = await supabase.auth.getUser();
-      if (user) setCurrentUserId(user.id);
+      if (!user) return;
+      setCurrentUserId(user.id);
 
-      const { data, error } = await supabase
+      const { data: myProfile } = await supabase
+        .from('profiles')
+        .select('is_admin, is_super_admin')
+        .eq('id', user.id)
+        .single();
+
+      setIsModerator(!!(myProfile?.is_admin || myProfile?.is_super_admin));
+
+      // Events (RLS automatically filters by user's uni/faculty)
+      const { data: eventsData, error } = await supabase
         .from('events')
         .select(`
           *,
@@ -32,12 +51,35 @@ export default function EventsScreen({ navigation }) {
             email, role, full_name, username, account_type, academic_badge,
             admission_year, degree_duration_years, semester_duration_months,
             university:university_id (name, short_name)
-          )
+          ),
+          target_university:target_university_id (name, short_name)
         `)
         .order('created_at', { ascending: false });
 
       if (error) throw error;
-      setEvents(data || []);
+      setEvents(eventsData || []);
+
+      // RSVPs
+      if (eventsData && eventsData.length > 0) {
+        const eventIds = eventsData.map(e => e.id);
+        const { data: rsvpsData } = await supabase
+          .from('event_rsvp')
+          .select('event_id, user_id, status')
+          .in('event_id', eventIds);
+
+        const counts = {};
+        const mine = {};
+        (rsvpsData || []).forEach(r => {
+          counts[r.event_id] = counts[r.event_id] || { going: 0, interested: 0 };
+          counts[r.event_id][r.status]++;
+          if (r.user_id === user.id) mine[r.event_id] = r.status;
+        });
+        setRsvpCounts(counts);
+        setMyRsvps(mine);
+      } else {
+        setRsvpCounts({});
+        setMyRsvps({});
+      }
     } catch (error) {
       Alert.alert('Error', error.message);
     } finally {
@@ -45,16 +87,102 @@ export default function EventsScreen({ navigation }) {
     }
   }
 
+  async function toggleRsvp(eventId, newStatus) {
+    const currentStatus = myRsvps[eventId];
+    try {
+      if (currentStatus === newStatus) {
+        // Remove
+        const { error } = await supabase
+          .from('event_rsvp')
+          .delete()
+          .eq('event_id', eventId)
+          .eq('user_id', currentUserId);
+        if (error) throw error;
+
+        const newMine = { ...myRsvps };
+        delete newMine[eventId];
+        setMyRsvps(newMine);
+
+        const newCounts = { ...rsvpCounts };
+        if (newCounts[eventId]) {
+          newCounts[eventId] = { ...newCounts[eventId] };
+          newCounts[eventId][newStatus]--;
+        }
+        setRsvpCounts(newCounts);
+      } else if (currentStatus) {
+        // Update
+        const { error } = await supabase
+          .from('event_rsvp')
+          .update({ status: newStatus })
+          .eq('event_id', eventId)
+          .eq('user_id', currentUserId);
+        if (error) throw error;
+
+        setMyRsvps({ ...myRsvps, [eventId]: newStatus });
+
+        const newCounts = { ...rsvpCounts };
+        newCounts[eventId] = { ...newCounts[eventId] };
+        newCounts[eventId][currentStatus]--;
+        newCounts[eventId][newStatus]++;
+        setRsvpCounts(newCounts);
+      } else {
+        // Insert
+        const { error } = await supabase
+          .from('event_rsvp')
+          .insert({ event_id: eventId, user_id: currentUserId, status: newStatus });
+        if (error) throw error;
+
+        setMyRsvps({ ...myRsvps, [eventId]: newStatus });
+
+        const newCounts = { ...rsvpCounts };
+        newCounts[eventId] = newCounts[eventId] || { going: 0, interested: 0 };
+        newCounts[eventId] = { ...newCounts[eventId] };
+        newCounts[eventId][newStatus]++;
+        setRsvpCounts(newCounts);
+      }
+    } catch (error) {
+      Alert.alert('RSVP Error', error.message);
+    }
+  }
+
+  async function showAttendees(event) {
+    setAttendeeEventTitle(event.title);
+    setAttendeeModalVisible(true);
+    setAttendeesLoading(true);
+    setAttendees([]);
+    try {
+      const { data, error } = await supabase
+        .from('event_rsvp')
+        .select(`
+          status,
+          user:user_id (
+            full_name, username, faculty, department, account_type, academic_badge,
+            admission_year, degree_duration_years, semester_duration_months,
+            university:university_id (name, short_name)
+          )
+        `)
+        .eq('event_id', event.id)
+        .order('created_at', { ascending: true });
+
+      if (error) throw error;
+      setAttendees(data || []);
+    } catch (error) {
+      Alert.alert('Error', error.message);
+    } finally {
+      setAttendeesLoading(false);
+    }
+  }
+
   async function handleDelete(eventId) {
     Alert.alert("Delete Event", "Are you sure?", [
       { text: "Cancel", style: "cancel" },
-      { 
-        text: "Delete", 
-        style: "destructive", 
+      {
+        text: "Delete",
+        style: "destructive",
         onPress: async () => {
           const { error } = await supabase.from('events').delete().eq('id', eventId);
           if (!error) setEvents(prev => prev.filter(e => e.id !== eventId));
-        } 
+        }
       }
     ]);
   }
@@ -62,9 +190,11 @@ export default function EventsScreen({ navigation }) {
   const renderEvent = ({ item }) => {
     const creator = item.creator || {};
     const status = calculateAcademicStatus(creator);
-    const creatorName = creator.full_name || creator.username || (creator.email ? creator.email.split('@')[0] : 'Admin');
-    const uniShort = creator.university?.short_name || creator.university?.name || '';
+    const creatorName = creator.full_name || creator.username || 'Admin';
     const isMyEvent = item.creator_id === currentUserId;
+    const myStatus = myRsvps[item.id];
+    const counts = rsvpCounts[item.id] || { going: 0, interested: 0 };
+    const targetUniName = item.target_university?.short_name || item.target_university?.name || '';
 
     return (
       <View style={styles.card}>
@@ -72,34 +202,87 @@ export default function EventsScreen({ navigation }) {
           <View style={styles.dateBadge}>
             <Text style={styles.dateText}>{item.event_date}</Text>
           </View>
-          {isMyEvent && (
-            <TouchableOpacity onPress={() => handleDelete(item.id)}>
-              <Text style={{ fontSize: 18 }}>🗑️</Text>
-            </TouchableOpacity>
-          )}
+          <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+            {item.target_faculty ? (
+              <View style={styles.facultyTag}>
+                <Text style={styles.facultyTagText}>📚 {item.target_faculty}</Text>
+              </View>
+            ) : (
+              <View style={styles.facultyTag}>
+                <Text style={styles.facultyTagText}>🏛️ All Faculties</Text>
+              </View>
+            )}
+            {isMyEvent && (
+              <TouchableOpacity onPress={() => handleDelete(item.id)}>
+                <Text style={{ fontSize: 18, marginLeft: 8 }}>🗑️</Text>
+              </TouchableOpacity>
+            )}
+          </View>
         </View>
-        
+
         <Text style={styles.title}>{item.title}</Text>
-        
+
         <View style={styles.infoRow}>
           <Text style={styles.infoText}>⏰ {item.event_time || 'All Day'}</Text>
           <Text style={styles.infoText}>📍 {item.location || 'TBA'}</Text>
+          {targetUniName ? <Text style={styles.infoText}>🏛️ {targetUniName}</Text> : null}
         </View>
-        
+
         {item.description ? (
           <Text style={styles.description} numberOfLines={3}>{item.description}</Text>
         ) : null}
-        
+
         <View style={styles.creatorRow}>
-          <Text style={styles.creatorText}>
-            Posted by: {creatorName} {uniShort ? `• 🏛️ ${uniShort}` : ''}
-          </Text>
+          <Text style={styles.creatorText}>Posted by: {creatorName}</Text>
           <View style={[styles.badgeInline, { backgroundColor: status.badgeBg }]}>
             <Text style={[styles.badgeInlineText, { color: status.badgeColor }]}>
               {status.badgeLabel}
             </Text>
           </View>
         </View>
+
+        <View style={styles.rsvpSection}>
+          <TouchableOpacity
+            style={[
+              styles.rsvpBtn,
+              myStatus === 'going' && styles.rsvpBtnGoingActive
+            ]}
+            onPress={() => toggleRsvp(item.id, 'going')}
+          >
+            <Text style={[
+              styles.rsvpBtnText,
+              myStatus === 'going' && styles.rsvpBtnTextActive
+            ]}>
+              ✅ Going ({counts.going})
+            </Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={[
+              styles.rsvpBtn,
+              myStatus === 'interested' && styles.rsvpBtnInterestedActive
+            ]}
+            onPress={() => toggleRsvp(item.id, 'interested')}
+          >
+            <Text style={[
+              styles.rsvpBtnText,
+              myStatus === 'interested' && styles.rsvpBtnTextActive
+            ]}>
+              👍 Interested ({counts.interested})
+            </Text>
+          </TouchableOpacity>
+        </View>
+
+        {(counts.going + counts.interested) > 0 && (
+          <TouchableOpacity
+            style={styles.viewAttendeesBtn}
+            onPress={() => showAttendees(item)}
+          >
+            <Text style={styles.viewAttendeesText}>
+              👥 View Attendees ({counts.going + counts.interested})
+            </Text>
+          </TouchableOpacity>
+        )}
       </View>
     );
   };
@@ -111,9 +294,13 @@ export default function EventsScreen({ navigation }) {
           <Text style={styles.backBtnText}>← Back</Text>
         </TouchableOpacity>
         <Text style={styles.headerTitle}>Campus Events</Text>
-        <TouchableOpacity onPress={() => navigation.navigate('CreateEvent')} style={styles.addBtn}>
-          <Text style={styles.addBtnText}>+ Post</Text>
-        </TouchableOpacity>
+        {isModerator ? (
+          <TouchableOpacity onPress={() => navigation.navigate('CreateEvent')} style={styles.addBtn}>
+            <Text style={styles.addBtnText}>+ Post</Text>
+          </TouchableOpacity>
+        ) : (
+          <View style={{ width: 60 }} />
+        )}
       </View>
 
       {loading ? (
@@ -124,9 +311,78 @@ export default function EventsScreen({ navigation }) {
           keyExtractor={(item) => item.id.toString()}
           renderItem={renderEvent}
           contentContainerStyle={styles.listContent}
-          ListEmptyComponent={<Text style={styles.emptyText}>No upcoming events.</Text>}
+          ListEmptyComponent={
+            <View style={styles.emptyState}>
+              <Text style={styles.emptyTitle}>No events for you yet.</Text>
+              <Text style={styles.emptySubtitle}>
+                Moderators will post events specific to your university/faculty.
+              </Text>
+            </View>
+          }
         />
       )}
+
+      {/* Attendees Modal */}
+      <Modal
+        visible={attendeeModalVisible}
+        animationType="slide"
+        onRequestClose={() => setAttendeeModalVisible(false)}
+      >
+        <SafeAreaView style={{ flex: 1, backgroundColor: '#f8fafc' }}>
+          <View style={styles.modalHeader}>
+            <TouchableOpacity onPress={() => setAttendeeModalVisible(false)}>
+              <Text style={styles.backBtnText}>← Back</Text>
+            </TouchableOpacity>
+            <Text style={styles.modalTitle} numberOfLines={1}>{attendeeEventTitle}</Text>
+            <View style={{ width: 50 }} />
+          </View>
+          {attendeesLoading ? (
+            <View style={styles.loader}><ActivityIndicator size="large" color="#8b5cf6" /></View>
+          ) : attendees.length === 0 ? (
+            <Text style={styles.emptyText}>No attendees yet.</Text>
+          ) : (
+            <FlatList
+              data={attendees}
+              keyExtractor={(item, idx) => `${item.user?.username || idx}-${idx}`}
+              renderItem={({ item }) => {
+                const u = item.user || {};
+                const displayName = u.full_name || u.username || 'User';
+                const badge = calculateAcademicStatus(u);
+                const isGoing = item.status === 'going';
+                return (
+                  <View style={styles.attendeeRow}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.attendeeName}>{displayName}</Text>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 4 }}>
+                        <View style={[styles.badgeInline, { backgroundColor: badge.badgeBg }]}>
+                          <Text style={[styles.badgeInlineText, { color: badge.badgeColor }]}>
+                            {badge.badgeLabel}
+                          </Text>
+                        </View>
+                        {u.faculty ? (
+                          <Text style={styles.attendeeMeta}>  📚 {u.faculty}</Text>
+                        ) : null}
+                      </View>
+                    </View>
+                    <View style={[
+                      styles.statusTag,
+                      isGoing ? styles.statusTagGoing : styles.statusTagInterested
+                    ]}>
+                      <Text style={[
+                        styles.statusTagText,
+                        isGoing ? { color: '#059669' } : { color: '#b45309' }
+                      ]}>
+                        {isGoing ? '✅ Going' : '👍 Interested'}
+                      </Text>
+                    </View>
+                  </View>
+                );
+              }}
+              contentContainerStyle={{ padding: 15 }}
+            />
+          )}
+        </SafeAreaView>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -153,6 +409,8 @@ const styles = StyleSheet.create({
   cardHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 },
   dateBadge: { backgroundColor: '#e0e7ff', paddingHorizontal: 10, paddingVertical: 5, borderRadius: 8 },
   dateText: { color: '#4338ca', fontSize: 12, fontWeight: 'bold' },
+  facultyTag: { backgroundColor: '#fef3c7', paddingHorizontal: 8, paddingVertical: 4, borderRadius: 8 },
+  facultyTagText: { color: '#92400e', fontSize: 11, fontWeight: 'bold' },
   title: { fontSize: 18, fontWeight: 'bold', color: '#1e293b', marginBottom: 10 },
   infoRow: { flexDirection: 'row', marginBottom: 10, flexWrap: 'wrap' },
   infoText: { fontSize: 13, color: '#64748b', marginRight: 15, marginBottom: 5 },
@@ -164,5 +422,35 @@ const styles = StyleSheet.create({
   creatorText: { fontSize: 11, color: '#94a3b8', fontStyle: 'italic', textTransform: 'capitalize', flex: 1 },
   badgeInline: { paddingVertical: 2, paddingHorizontal: 8, borderRadius: 10, marginLeft: 6 },
   badgeInlineText: { fontSize: 10, fontWeight: 'bold' },
-  emptyText: { textAlign: 'center', color: '#94a3b8', marginTop: 50 },
+  rsvpSection: { flexDirection: 'row', marginTop: 12 },
+  rsvpBtn: { 
+    flex: 1, paddingVertical: 10, borderRadius: 10, alignItems: 'center', 
+    borderWidth: 1, borderColor: '#cbd5e1', backgroundColor: '#fff', marginHorizontal: 4 
+  },
+  rsvpBtnGoingActive: { backgroundColor: '#dcfce7', borderColor: '#10b981' },
+  rsvpBtnInterestedActive: { backgroundColor: '#fef3c7', borderColor: '#f59e0b' },
+  rsvpBtnText: { fontSize: 13, fontWeight: 'bold', color: '#475569' },
+  rsvpBtnTextActive: { color: '#1e293b' },
+  viewAttendeesBtn: { marginTop: 10, paddingVertical: 8, alignItems: 'center' },
+  viewAttendeesText: { fontSize: 13, color: '#8b5cf6', fontWeight: 'bold' },
+  emptyState: { alignItems: 'center', marginTop: 60, paddingHorizontal: 30 },
+  emptyTitle: { fontSize: 16, fontWeight: 'bold', color: '#1e293b', marginBottom: 8 },
+  emptySubtitle: { fontSize: 13, color: '#64748b', textAlign: 'center', lineHeight: 20 },
+  emptyText: { textAlign: 'center', color: '#64748b', marginTop: 40 },
+
+  modalHeader: { 
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', 
+    padding: 15, backgroundColor: '#ffffff', borderBottomWidth: 1, borderBottomColor: '#e2e8f0' 
+  },
+  modalTitle: { fontSize: 16, fontWeight: 'bold', color: '#1e293b', flex: 1, textAlign: 'center' },
+  attendeeRow: {
+    flexDirection: 'row', alignItems: 'center', backgroundColor: '#fff',
+    padding: 15, borderRadius: 12, marginBottom: 10, borderWidth: 1, borderColor: '#e2e8f0',
+  },
+  attendeeName: { fontSize: 14, fontWeight: 'bold', color: '#1e293b' },
+  attendeeMeta: { fontSize: 11, color: '#64748b' },
+  statusTag: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: 10 },
+  statusTagGoing: { backgroundColor: '#dcfce7' },
+  statusTagInterested: { backgroundColor: '#fef3c7' },
+  statusTagText: { fontSize: 11, fontWeight: 'bold' },
 });

@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { 
   StyleSheet, Text, View, SafeAreaView, FlatList, TouchableOpacity, 
-  TextInput, Alert, ActivityIndicator, Platform 
+  TextInput, Alert, ActivityIndicator, Platform, Modal 
 } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import { supabase } from '../lib/supabase';
@@ -10,6 +10,11 @@ export default function AdminManagementScreen({ navigation }) {
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
+
+  // Faculty modal
+  const [facultyModalVisible, setFacultyModalVisible] = useState(false);
+  const [pendingUser, setPendingUser] = useState(null);
+  const [facultyInput, setFacultyInput] = useState('');
 
   useFocusEffect(
     React.useCallback(() => {
@@ -23,8 +28,8 @@ export default function AdminManagementScreen({ navigation }) {
       const { data, error } = await supabase
         .from('profiles')
         .select(`
-          id, full_name, username, email, role, account_type,
-          is_admin, is_super_admin, moderator_university_id,
+          id, full_name, username, email, role, account_type, faculty, department,
+          is_admin, is_super_admin, moderator_university_id, moderator_faculty,
           university_id,
           university:university_id (name, short_name)
         `)
@@ -39,69 +44,74 @@ export default function AdminManagementScreen({ navigation }) {
     }
   }
 
-  async function toggleModerator(user) {
+  function openMakeModeratorModal(user) {
     if (user.is_super_admin) {
       return Alert.alert('Not Allowed', 'Super Admin cannot be modified.');
     }
-
-    if (!user.is_admin) {
-      if (!user.university_id) {
-        return Alert.alert('No University', 'This user has no university assigned.');
-      }
-
-      Alert.alert(
-        'Make Moderator',
-        `Assign ${user.full_name || user.username} as moderator for ${user.university?.name || 'their university'}?`,
-        [
-          { text: 'Cancel', style: 'cancel' },
-          {
-            text: 'Make Moderator',
-            onPress: async () => {
-              const { error } = await supabase
-                .from('profiles')
-                .update({
-                  is_admin: true,
-                  moderator_university_id: user.university_id,
-                })
-                .eq('id', user.id);
-
-              if (error) Alert.alert('Error', error.message);
-              else {
-                Alert.alert('Success', 'User promoted to Moderator.');
-                fetchUsers();
-              }
-            }
-          }
-        ]
-      );
-    } else {
-      Alert.alert(
-        'Remove Moderator',
-        `Remove moderator privileges from ${user.full_name || user.username}?`,
-        [
-          { text: 'Cancel', style: 'cancel' },
-          {
-            text: 'Remove',
-            style: 'destructive',
-            onPress: async () => {
-              const { error } = await supabase
-                .from('profiles')
-                .update({
-                  is_admin: false,
-                  moderator_university_id: null,
-                })
-                .eq('id', user.id);
-
-              if (error) Alert.alert('Error', error.message);
-              else {
-                Alert.alert('Success', 'Moderator privileges removed.');
-                fetchUsers();
-              }
-            }
-          }
-        ]
-      );
+    if (!user.university_id) {
+      return Alert.alert('No University', 'This user has no university assigned.');
     }
+    setPendingUser(user);
+    setFacultyInput(user.moderator_faculty || '');
+    setFacultyModalVisible(true);
+  }
+
+  async function confirmMakeModerator() {
+    const user = pendingUser;
+    const faculty = facultyInput.trim() || null;
+
+    const { error } = await supabase
+      .from('profiles')
+      .update({
+        is_admin: true,
+        moderator_university_id: user.university_id,
+        moderator_faculty: faculty,
+      })
+      .eq('id', user.id);
+
+    setFacultyModalVisible(false);
+    setPendingUser(null);
+
+    if (error) Alert.alert('Error', error.message);
+    else {
+      Alert.alert(
+        'Success',
+        faculty
+          ? `Moderator assigned for ${faculty}.`
+          : 'University-wide moderator assigned.'
+      );
+      fetchUsers();
+    }
+  }
+
+  async function removeModerator(user) {
+    Alert.alert(
+      'Remove Moderator',
+      `Remove moderator privileges from ${user.full_name || user.username}?`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Remove',
+          style: 'destructive',
+          onPress: async () => {
+            const { error } = await supabase
+              .from('profiles')
+              .update({
+                is_admin: false,
+                moderator_university_id: null,
+                moderator_faculty: null,
+              })
+              .eq('id', user.id);
+
+            if (error) Alert.alert('Error', error.message);
+            else {
+              Alert.alert('Success', 'Moderator privileges removed.');
+              fetchUsers();
+            }
+          }
+        }
+      ]
+    );
   }
 
   const filteredUsers = users.filter((u) => {
@@ -117,6 +127,7 @@ export default function AdminManagementScreen({ navigation }) {
   const renderUser = ({ item }) => {
     const name = item.full_name || item.username || item.email;
     const uni = item.university?.short_name || item.university?.name || 'No University';
+    const faculty = item.faculty || 'No Faculty';
 
     return (
       <View style={styles.card}>
@@ -124,7 +135,8 @@ export default function AdminManagementScreen({ navigation }) {
           <View style={{ flex: 1 }}>
             <Text style={styles.name}>{name}</Text>
             <Text style={styles.meta}>@{item.username} • {item.email}</Text>
-            <Text style={styles.meta}>🏛️ {uni} • {item.account_type}</Text>
+            <Text style={styles.meta}>🏛️ {uni} • 📚 {faculty}</Text>
+            <Text style={styles.meta}>🎓 {item.account_type}</Text>
           </View>
           {item.is_super_admin && (
             <View style={styles.superBadge}>
@@ -140,22 +152,23 @@ export default function AdminManagementScreen({ navigation }) {
 
         {!item.is_super_admin && (
           item.university_id ? (
-            <TouchableOpacity
-              style={[
-                styles.toggleBtn,
-                item.is_admin ? styles.removeBtn : styles.promoteBtn
-              ]}
-              onPress={() => toggleModerator(item)}
-            >
-              <Text
-                style={[
-                  styles.toggleBtnText,
-                  item.is_admin && { color: '#dc2626' }
-                ]}
+            item.is_admin ? (
+              <TouchableOpacity
+                style={[styles.toggleBtn, styles.removeBtn]}
+                onPress={() => removeModerator(item)}
               >
-                {item.is_admin ? 'Remove Moderator' : 'Make Moderator'}
-              </Text>
-            </TouchableOpacity>
+                <Text style={[styles.toggleBtnText, { color: '#dc2626' }]}>
+                  Remove Moderator
+                </Text>
+              </TouchableOpacity>
+            ) : (
+              <TouchableOpacity
+                style={[styles.toggleBtn, styles.promoteBtn]}
+                onPress={() => openMakeModeratorModal(item)}
+              >
+                <Text style={styles.toggleBtnText}>Make Moderator</Text>
+              </TouchableOpacity>
+            )
           ) : (
             <View style={[styles.toggleBtn, { backgroundColor: '#e2e8f0' }]}>
               <Text style={[styles.toggleBtnText, { color: '#64748b' }]}>
@@ -163,6 +176,13 @@ export default function AdminManagementScreen({ navigation }) {
               </Text>
             </View>
           )
+        )}
+        
+        {item.is_admin && !item.is_super_admin && item.moderator_faculty && (
+          <Text style={styles.scopeText}>Scope: {item.moderator_faculty} only</Text>
+        )}
+        {item.is_admin && !item.is_super_admin && !item.moderator_faculty && (
+          <Text style={styles.scopeText}>Scope: University-wide</Text>
         )}
       </View>
     );
@@ -200,11 +220,56 @@ export default function AdminManagementScreen({ navigation }) {
           renderItem={renderUser}
           contentContainerStyle={styles.listContent}
           keyboardShouldPersistTaps="handled"
-          ListEmptyComponent={
-            <Text style={styles.emptyText}>No users found.</Text>
-          }
+          ListEmptyComponent={<Text style={styles.emptyText}>No users found.</Text>}
         />
       )}
+
+      {/* Faculty Modal */}
+      <Modal
+        visible={facultyModalVisible}
+        animationType="slide"
+        transparent={true}
+        onRequestClose={() => setFacultyModalVisible(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalBox}>
+            <Text style={styles.modalTitle}>Assign Moderator Scope</Text>
+            <Text style={styles.modalSubtitle}>
+              User: {pendingUser?.full_name || pendingUser?.username}
+            </Text>
+            <Text style={styles.modalSubtitle}>
+              University: {pendingUser?.university?.name || 'N/A'}
+            </Text>
+
+            <Text style={styles.label}>Faculty (leave empty for university-wide)</Text>
+            <TextInput
+              style={styles.modalInput}
+              placeholder="e.g. Science / Business Studies"
+              placeholderTextColor="#94a3b8"
+              value={facultyInput}
+              onChangeText={setFacultyInput}
+            />
+            <Text style={styles.hintText}>
+              💡 খালি রাখলে মডারেটর পুরো বিশ্ববিদ্যালয়ের জন্য ক্ষমতা পাবে। ফ্যাকাল্টি লিখলে শুধু সেই ফ্যাকাল্টির ইউজারদের নিয়ন্ত্রণ করবে।
+            </Text>
+
+            <View style={styles.modalButtons}>
+              <TouchableOpacity
+                style={styles.cancelBtn}
+                onPress={() => setFacultyModalVisible(false)}
+              >
+                <Text style={styles.cancelBtnText}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.confirmBtn}
+                onPress={confirmMakeModerator}
+              >
+                <Text style={styles.confirmBtnText}>Confirm</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -219,9 +284,9 @@ const styles = StyleSheet.create({
   backBtn: { padding: 5 },
   backBtnText: { fontSize: 16, color: '#8b5cf6', fontWeight: 'bold' },
   headerTitle: { fontSize: 18, fontWeight: 'bold', color: '#1e293b' },
-  searchContainer: { 
-    padding: 15, backgroundColor: '#fff', 
-    borderBottomWidth: 1, borderBottomColor: '#f1f5f9' 
+  searchContainer: {
+    padding: 15, backgroundColor: '#fff',
+    borderBottomWidth: 1, borderBottomColor: '#f1f5f9',
   },
   searchInput: {
     backgroundColor: '#f1f5f9', borderRadius: 10, paddingHorizontal: 15,
@@ -240,11 +305,26 @@ const styles = StyleSheet.create({
   superBadgeText: { fontSize: 11, fontWeight: 'bold', color: '#6d28d9' },
   modBadge: { backgroundColor: '#e0f2fe', padding: 6, borderRadius: 8, marginLeft: 8 },
   modBadgeText: { fontSize: 11, fontWeight: 'bold', color: '#0369a1' },
-  toggleBtn: {
-    paddingVertical: 10, borderRadius: 10, alignItems: 'center', marginTop: 10,
-  },
+  toggleBtn: { paddingVertical: 10, borderRadius: 10, alignItems: 'center', marginTop: 10 },
   promoteBtn: { backgroundColor: '#8b5cf6' },
   removeBtn: { backgroundColor: '#fee2e2' },
   toggleBtnText: { color: '#fff', fontWeight: 'bold', fontSize: 14 },
+  scopeText: { fontSize: 11, color: '#8b5cf6', marginTop: 6, fontStyle: 'italic' },
   emptyText: { textAlign: 'center', color: '#64748b', marginTop: 40 },
+
+  modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.6)', justifyContent: 'center', alignItems: 'center' },
+  modalBox: { width: '90%', backgroundColor: '#fff', borderRadius: 15, padding: 20 },
+  modalTitle: { fontSize: 18, fontWeight: 'bold', color: '#1e293b', marginBottom: 8 },
+  modalSubtitle: { fontSize: 13, color: '#475569', marginBottom: 4 },
+  label: { fontSize: 13, fontWeight: 'bold', color: '#475569', marginTop: 15, marginBottom: 6 },
+  modalInput: {
+    backgroundColor: '#f1f5f9', borderRadius: 10, paddingHorizontal: 12,
+    paddingVertical: 10, fontSize: 15, color: '#1e293b',
+  },
+  hintText: { fontSize: 11, color: '#64748b', marginTop: 8, lineHeight: 16 },
+  modalButtons: { flexDirection: 'row', justifyContent: 'flex-end', marginTop: 20 },
+  cancelBtn: { paddingVertical: 10, paddingHorizontal: 20, marginRight: 8 },
+  cancelBtnText: { color: '#64748b', fontWeight: 'bold' },
+  confirmBtn: { backgroundColor: '#8b5cf6', paddingVertical: 10, paddingHorizontal: 20, borderRadius: 10 },
+  confirmBtnText: { color: '#fff', fontWeight: 'bold' },
 });

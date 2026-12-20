@@ -2,6 +2,7 @@
   "expo": {
     "name": "Campus Bonding",
     "slug": "campus-bonding-app",
+    "scheme": "campusbonding",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
@@ -11,6 +12,12 @@
       "image": "./assets/splash-icon.png",
       "resizeMode": "contain",
       "backgroundColor": "#8b5cf6"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/e8186502-28b9-431b-97b5-3e04d2a1731a"
+    },
+    "runtimeVersion": {
+      "policy": "appVersion"
     },
     "ios": {
       "supportsTablet": true,
@@ -27,9 +34,6 @@
       "permissions": [
         "READ_EXTERNAL_STORAGE",
         "WRITE_EXTERNAL_STORAGE",
-        "READ_MEDIA_IMAGES",
-        "READ_EXTERNAL_STORAGE",
-        "WRITE_EXTERNAL_STORAGE",
         "READ_MEDIA_IMAGES"
       ]
     },
@@ -38,14 +42,8 @@
     },
     "extra": {
       "eas": {
-        "projectId": "e8186502-20b9-431b-97b5-3e04d2a1731a"
+        "projectId": "e8186502-28b9-431b-97b5-3e04d2a1731a"
       }
-    },
-    "runtimeVersion": {
-      "policy": "appVersion"
-    },
-    "updates": {
-      "url": "https://u.expo.dev/e8186502-20b9-431b-97b5-3e04d2a1731a"
     }
   }
 }

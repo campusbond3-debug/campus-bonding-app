@@ -8,6 +8,7 @@ import { supabase } from '../lib/supabase';
 export default function LoginScreen({ navigation }) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
 
   async function signInWithEmail() {
@@ -60,10 +61,7 @@ export default function LoginScreen({ navigation }) {
 
   return (
     <SafeAreaView style={styles.container}>
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-        style={styles.content}
-      >
+      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={styles.content}>
         <Text style={styles.title}>Welcome Back!</Text>
         <Text style={styles.subtitle}>Login to continue</Text>
 
@@ -77,28 +75,34 @@ export default function LoginScreen({ navigation }) {
             keyboardType="email-address"
             autoCapitalize="none"
           />
-          <TextInput
-            style={styles.input}
-            placeholder="Password"
-            placeholderTextColor="#94a3b8"
-            value={password}
-            onChangeText={setPassword}
-            secureTextEntry
-          />
+
+          <View style={styles.passwordRow}>
+            <TextInput
+              style={styles.passwordInput}
+              placeholder="Password"
+              placeholderTextColor="#94a3b8"
+              value={password}
+              onChangeText={setPassword}
+              secureTextEntry={!showPassword}
+            />
+            <TouchableOpacity style={styles.eyeBtn} onPress={() => setShowPassword(!showPassword)}>
+              <Text style={{ fontSize: 20 }}>{showPassword ? '🙈' : '👁️'}</Text>
+            </TouchableOpacity>
+          </View>
+
+          <TouchableOpacity 
+            onPress={() => navigation.navigate('ForgotPassword')} 
+            style={styles.forgotBtn}
+          >
+            <Text style={styles.forgotText}>Forgot Password?</Text>
+          </TouchableOpacity>
         </View>
 
-        <TouchableOpacity
-          style={styles.loginButton}
-          onPress={signInWithEmail}
-          disabled={loading}
-        >
+        <TouchableOpacity style={styles.loginButton} onPress={signInWithEmail} disabled={loading}>
           <Text style={styles.loginButtonText}>{loading ? 'Logging in...' : 'Login'}</Text>
         </TouchableOpacity>
 
-        <TouchableOpacity
-          onPress={() => navigation.navigate('SignUp')}
-          style={styles.linkBtn}
-        >
+        <TouchableOpacity onPress={() => navigation.navigate('SignUp')} style={styles.linkBtn}>
           <Text style={styles.linkText}>Don't have an account? Sign Up</Text>
         </TouchableOpacity>
       </KeyboardAvoidingView>
@@ -112,23 +116,19 @@ const styles = StyleSheet.create({
   title: { fontSize: 32, fontWeight: 'bold', color: '#1e3a8a', marginBottom: 10 },
   subtitle: { fontSize: 16, color: '#6b7280', marginBottom: 40 },
   inputContainer: { width: '100%', marginBottom: 20 },
-  input: {
-    backgroundColor: '#ffffff',
-    borderWidth: 1,
-    borderColor: '#e5e7eb',
-    padding: 15,
-    borderRadius: 10,
-    marginBottom: 15,
-    fontSize: 16,
-    color: '#1e293b',
+  input: { 
+    backgroundColor: '#ffffff', borderWidth: 1, borderColor: '#e5e7eb', 
+    padding: 15, borderRadius: 10, marginBottom: 15, fontSize: 16, color: '#1e293b' 
   },
-  loginButton: {
-    backgroundColor: '#1e3a8a',
-    paddingVertical: 15,
-    borderRadius: 10,
-    width: '100%',
-    alignItems: 'center',
+  passwordRow: {
+    flexDirection: 'row', alignItems: 'center', backgroundColor: '#ffffff',
+    borderWidth: 1, borderColor: '#e5e7eb', borderRadius: 10, paddingRight: 10, marginBottom: 8,
   },
+  passwordInput: { flex: 1, padding: 15, fontSize: 16, color: '#1e293b' },
+  eyeBtn: { padding: 6 },
+  forgotBtn: { alignSelf: 'flex-end', marginTop: 4, marginBottom: 10 },
+  forgotText: { color: '#8b5cf6', fontSize: 14, fontWeight: 'bold' },
+  loginButton: { backgroundColor: '#1e3a8a', paddingVertical: 15, borderRadius: 10, width: '100%', alignItems: 'center' },
   loginButtonText: { color: '#ffffff', fontSize: 18, fontWeight: 'bold' },
   linkBtn: { marginTop: 20 },
   linkText: { color: '#3b82f6', fontSize: 16 },

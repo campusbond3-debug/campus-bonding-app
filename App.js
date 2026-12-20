@@ -2,11 +2,14 @@ import React, { useState, useEffect } from 'react';
 import { View, ActivityIndicator } from 'react-native';
 import { NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
+import * as Linking from 'expo-linking';
 import { supabase } from './lib/supabase';
 
 import WelcomeScreen from './screens/WelcomeScreen';
 import LoginScreen from './screens/LoginScreen';
 import SignUpScreen from './screens/SignUpScreen';
+import ForgotPasswordScreen from './screens/ForgotPasswordScreen';
+import ResetPasswordScreen from './screens/ResetPasswordScreen';
 import RoleSelectionScreen from './screens/RoleSelectionScreen';
 import PendingApprovalScreen from './screens/PendingApprovalScreen';
 import HomeScreen from './screens/HomeScreen';
@@ -34,11 +37,59 @@ export default function App() {
 
   useEffect(() => {
     checkSessionAndRoute();
+
+    // Deep link listener
+    const subscription = Linking.addEventListener('url', handleDeepLink);
+    Linking.getInitialURL().then((url) => {
+      if (url) handleDeepLink({ url });
+    });
+
+    return () => subscription.remove();
   }, []);
+
+  async function handleDeepLink({ url }) {
+    if (!url) return;
+    // Reset password link handling
+    if (url.includes('reset-password') || url.includes('type=recovery')) {
+      const created = await createSessionFromUrl(url);
+      if (created) {
+        // ResetPassword screen-এ পাঠাতে হবে
+        // navigationRef ব্যবহার করা যায়, অথবা initialRoute সেট করা যায়
+        setInitialRoute('ResetPassword');
+      }
+    }
+  }
+
+  async function createSessionFromUrl(url) {
+    try {
+      // PKCE code
+      const parsed = new URL(url);
+      const code = parsed.searchParams.get('code');
+      if (code) {
+        const { error } = await supabase.auth.exchangeCodeForSession(code);
+        if (!error) return true;
+      }
+
+      // Implicit hash tokens
+      const hash = parsed.hash?.substring(1);
+      if (hash) {
+        const params = new URLSearchParams(hash);
+        const access_token = params.get('access_token');
+        const refresh_token = params.get('refresh_token');
+        if (access_token && refresh_token) {
+          const { error } = await supabase.auth.setSession({ access_token, refresh_token });
+          if (!error) return true;
+        }
+      }
+      return false;
+    } catch (e) {
+      console.log('Deep link error:', e.message);
+      return false;
+    }
+  }
 
   async function checkSessionAndRoute() {
     try {
-      // ১. সেশন চেক
       const { data: { session }, error: sessionError } = await supabase.auth.getSession();
 
       if (sessionError || !session) {
@@ -46,7 +97,6 @@ export default function App() {
         return;
       }
 
-      // ২. প্রোফাইল স্ট্যাটাস চেক
       const { data: profile, error: profileError } = await supabase
         .from('profiles')
         .select('is_approved, is_suspended, role, account_type')
@@ -59,17 +109,13 @@ export default function App() {
       }
 
       if (profile?.is_suspended) {
-        // সাসপেন্ডেড ইউজার হলে অটো লগআউট
         await supabase.auth.signOut();
         setInitialRoute('Welcome');
       } else if (profile && profile.is_approved === false) {
-        // Teacher/TA এবং অনুমোদনের অপেক্ষায় থাকলে
         setInitialRoute('PendingApproval');
       } else if (!profile || !profile.role) {
-        // প্রোফাইল বা রোল না থাকলে
         setInitialRoute('RoleSelection');
       } else {
-        // সব ঠিক থাকলে সরাসরি হোমে
         setInitialRoute('Home');
       }
     } catch (error) {
@@ -77,7 +123,6 @@ export default function App() {
     }
   }
 
-  // সেশন চেক হওয়া পর্যন্ত লোডিং স্ক্রিন
   if (!initialRoute) {
     return (
       <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: '#f8fafc' }}>
@@ -92,6 +137,8 @@ export default function App() {
         <Stack.Screen name="Welcome" component={WelcomeScreen} />
         <Stack.Screen name="Login" component={LoginScreen} />
         <Stack.Screen name="SignUp" component={SignUpScreen} />
+        <Stack.Screen name="ForgotPassword" component={ForgotPasswordScreen} />
+        <Stack.Screen name="ResetPassword" component={ResetPasswordScreen} />
         <Stack.Screen name="RoleSelection" component={RoleSelectionScreen} />
         <Stack.Screen name="PendingApproval" component={PendingApprovalScreen} />
         <Stack.Screen name="Home" component={HomeScreen} />

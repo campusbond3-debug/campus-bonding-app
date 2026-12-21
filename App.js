@@ -25,6 +25,15 @@ import AskQuestionScreen from './screens/AskQuestionScreen';
 import QuestionDetailsScreen from './screens/QuestionDetailsScreen';
 import EventsScreen from './screens/EventsScreen';
 import CreateEventScreen from './screens/CreateEventScreen';
+
+// ৬টি নতুন ক্লাব ফাইল
+import ClubsScreen from './screens/ClubsScreen';
+import CreateClubScreen from './screens/CreateClubScreen';
+import ClubDetailsScreen from './screens/ClubDetailsScreen';
+import ApplyClubScreen from './screens/ApplyClubScreen';
+import ClubApplicationsReviewScreen from './screens/ClubApplicationsReviewScreen';
+import ManageClubCommitteeScreen from './screens/ManageClubCommitteeScreen';
+
 import ReportUserScreen from './screens/ReportUserScreen';
 import ModerationDashboardScreen from './screens/ModerationDashboardScreen';
 import PendingApprovalsScreen from './screens/PendingApprovalsScreen';
@@ -154,6 +163,15 @@ export default function App() {
         <Stack.Screen name="QuestionDetails" component={QuestionDetailsScreen} />
         <Stack.Screen name="Events" component={EventsScreen} />
         <Stack.Screen name="CreateEvent" component={CreateEventScreen} />
+
+        {/* Clubs & Societies ৬টি স্ক্রিন */}
+        <Stack.Screen name="Clubs" component={ClubsScreen} />
+        <Stack.Screen name="CreateClub" component={CreateClubScreen} />
+        <Stack.Screen name="ClubDetails" component={ClubDetailsScreen} />
+        <Stack.Screen name="ApplyClub" component={ApplyClubScreen} />
+        <Stack.Screen name="ClubApplicationsReview" component={ClubApplicationsReviewScreen} />
+        <Stack.Screen name="ManageClubCommittee" component={ManageClubCommitteeScreen} />
+
         <Stack.Screen name="ReportUser" component={ReportUserScreen} />
         <Stack.Screen name="ModerationDashboard" component={ModerationDashboardScreen} />
         <Stack.Screen name="PendingApprovals" component={PendingApprovalsScreen} />

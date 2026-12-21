@@ -11,7 +11,6 @@ export default function HomeScreen({ navigation }) {
   const [profile, setProfile] = useState(null);
   const [loading, setLoading] = useState(true);
 
-  // পেজে ফোকাস আসলেই প্রোফাইল রিফ্রেশ হবে (যাতে নতুন প্রোফাইল ছবি সাথে সাথে দেখা যায়)
   useFocusEffect(
     React.useCallback(() => {
       getUserData();
@@ -81,7 +80,7 @@ export default function HomeScreen({ navigation }) {
           </View>
         </View>
 
-        {/* Profile Card (এখন ট্যাপ করলে Profile স্ক্রিনে যাবে) */}
+        {/* Profile Card */}
         <TouchableOpacity 
           style={styles.profileCard}
           activeOpacity={0.85}
@@ -149,6 +148,7 @@ export default function HomeScreen({ navigation }) {
         <Text style={styles.sectionTitle}>What would you like to do?</Text>
 
         <View style={styles.gridContainer}>
+          {/* 1. Mentorship */}
           <TouchableOpacity
             style={[styles.card, { backgroundColor: '#eff6ff' }]}
             onPress={() => navigation.navigate('MentorList')}
@@ -162,6 +162,7 @@ export default function HomeScreen({ navigation }) {
             </Text>
           </TouchableOpacity>
 
+          {/* 2. Connections */}
           <TouchableOpacity
             style={[styles.card, { backgroundColor: '#f3e8ff' }]}
             onPress={() => navigation.navigate('Connections')}
@@ -171,6 +172,7 @@ export default function HomeScreen({ navigation }) {
             <Text style={styles.cardSubtitle}>View accepted buddies</Text>
           </TouchableOpacity>
 
+          {/* 3. Resources */}
           <TouchableOpacity
             style={[styles.card, { backgroundColor: '#f0fdf4' }]}
             onPress={() => navigation.navigate('Resources')}
@@ -180,6 +182,7 @@ export default function HomeScreen({ navigation }) {
             <Text style={styles.cardSubtitle}>Notes & questions</Text>
           </TouchableOpacity>
 
+          {/* 4. Q&A Board */}
           <TouchableOpacity
             style={[styles.card, { backgroundColor: '#fef2f2' }]}
             onPress={() => navigation.navigate('QABoard')}
@@ -189,6 +192,7 @@ export default function HomeScreen({ navigation }) {
             <Text style={styles.cardSubtitle}>Ask the community</Text>
           </TouchableOpacity>
 
+          {/* 5. Events */}
           <TouchableOpacity
             style={[styles.card, { backgroundColor: '#fffbeb' }]}
             onPress={() => navigation.navigate('Events')}
@@ -196,6 +200,16 @@ export default function HomeScreen({ navigation }) {
             <Text style={styles.cardIcon}>📅</Text>
             <Text style={styles.cardTitle}>Events</Text>
             <Text style={styles.cardSubtitle}>Campus activities</Text>
+          </TouchableOpacity>
+
+          {/* 6. Clubs & Societies (৬টি ফাইলের প্রবেশদ্বার) */}
+          <TouchableOpacity
+            style={[styles.card, { backgroundColor: '#f0f9ff' }]}
+            onPress={() => navigation.navigate('Clubs')}
+          >
+            <Text style={styles.cardIcon}>🏛️</Text>
+            <Text style={styles.cardTitle}>Clubs & Societies</Text>
+            <Text style={styles.cardSubtitle}>Associations & membership</Text>
           </TouchableOpacity>
         </View>
       </ScrollView>

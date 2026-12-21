@@ -3,7 +3,7 @@
     "name": "Campus Bonding",
     "slug": "campus-bonding-app",
     "scheme": "campusbonding",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
@@ -12,12 +12,6 @@
       "image": "./assets/splash-icon.png",
       "resizeMode": "contain",
       "backgroundColor": "#8b5cf6"
-    },
-    "updates": {
-      "url": "https://u.expo.dev/e8186502-28b9-431b-97b5-3e04d2a1731a"
-    },
-    "runtimeVersion": {
-      "policy": "appVersion"
     },
     "ios": {
       "supportsTablet": true,
@@ -29,7 +23,7 @@
         "backgroundColor": "#8b5cf6"
       },
       "package": "com.campusbonding.app",
-      "versionCode": 1,
+      "versionCode": 2,
       "softwareKeyboardLayoutMode": "resize",
       "permissions": [
         "READ_EXTERNAL_STORAGE",
@@ -42,7 +36,7 @@
     },
     "extra": {
       "eas": {
-        "projectId": "e8186502-28b9-431b-97b5-3e04d2a1731a"
+        "projectId": "e8186502-20b9-431b-97b5-3e04d2a1731a"
       }
     }
   }

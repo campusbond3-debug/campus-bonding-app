@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { View, ActivityIndicator } from 'react-native';
-import { NavigationContainer } from '@react-navigation/native';
+import { NavigationContainer, createNavigationContainerRef } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import * as Linking from 'expo-linking';
 import { supabase } from './lib/supabase';
@@ -13,6 +13,7 @@ import ResetPasswordScreen from './screens/ResetPasswordScreen';
 import RoleSelectionScreen from './screens/RoleSelectionScreen';
 import PendingApprovalScreen from './screens/PendingApprovalScreen';
 import HomeScreen from './screens/HomeScreen';
+import ProfileScreen from './screens/ProfileScreen';
 import MentorListScreen from './screens/MentorListScreen';
 import RequestsScreen from './screens/RequestsScreen';
 import ConnectionsScreen from './screens/ConnectionsScreen';
@@ -31,6 +32,7 @@ import AdminReportsScreen from './screens/AdminReportsScreen';
 import AdminManagementScreen from './screens/AdminManagementScreen';
 
 const Stack = createNativeStackNavigator();
+export const navigationRef = createNavigationContainerRef();
 
 export default function App() {
   const [initialRoute, setInitialRoute] = useState(null);
@@ -38,7 +40,6 @@ export default function App() {
   useEffect(() => {
     checkSessionAndRoute();
 
-    // Deep link listener
     const subscription = Linking.addEventListener('url', handleDeepLink);
     Linking.getInitialURL().then((url) => {
       if (url) handleDeepLink({ url });
@@ -49,20 +50,20 @@ export default function App() {
 
   async function handleDeepLink({ url }) {
     if (!url) return;
-    // Reset password link handling
     if (url.includes('reset-password') || url.includes('type=recovery')) {
       const created = await createSessionFromUrl(url);
       if (created) {
-        // ResetPassword screen-এ পাঠাতে হবে
-        // navigationRef ব্যবহার করা যায়, অথবা initialRoute সেট করা যায়
-        setInitialRoute('ResetPassword');
+        if (navigationRef.isReady()) {
+          navigationRef.navigate('ResetPassword');
+        } else {
+          setInitialRoute('ResetPassword');
+        }
       }
     }
   }
 
   async function createSessionFromUrl(url) {
     try {
-      // PKCE code
       const parsed = new URL(url);
       const code = parsed.searchParams.get('code');
       if (code) {
@@ -70,7 +71,6 @@ export default function App() {
         if (!error) return true;
       }
 
-      // Implicit hash tokens
       const hash = parsed.hash?.substring(1);
       if (hash) {
         const params = new URLSearchParams(hash);
@@ -132,7 +132,7 @@ export default function App() {
   }
 
   return (
-    <NavigationContainer>
+    <NavigationContainer ref={navigationRef}>
       <Stack.Navigator initialRouteName={initialRoute} screenOptions={{ headerShown: false }}>
         <Stack.Screen name="Welcome" component={WelcomeScreen} />
         <Stack.Screen name="Login" component={LoginScreen} />
@@ -142,6 +142,7 @@ export default function App() {
         <Stack.Screen name="RoleSelection" component={RoleSelectionScreen} />
         <Stack.Screen name="PendingApproval" component={PendingApprovalScreen} />
         <Stack.Screen name="Home" component={HomeScreen} />
+        <Stack.Screen name="Profile" component={ProfileScreen} />
         <Stack.Screen name="MentorList" component={MentorListScreen} />
         <Stack.Screen name="Requests" component={RequestsScreen} />
         <Stack.Screen name="Connections" component={ConnectionsScreen} />

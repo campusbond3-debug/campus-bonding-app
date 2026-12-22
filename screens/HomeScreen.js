@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { 
   StyleSheet, Text, View, SafeAreaView, TouchableOpacity, 
-  Alert, ActivityIndicator, ScrollView, Image 
+  ActivityIndicator, ScrollView, Image 
 } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import { supabase } from '../lib/supabase';
@@ -71,7 +71,6 @@ export default function HomeScreen({ navigation }) {
               <Text style={styles.inboxText}>{t('inbox')} 📥</Text>
             </TouchableOpacity>
 
-            {/* নতুন ⚙️ Settings আইকন (Logout এখন Settings-এর ভেতরে) */}
             <TouchableOpacity
               onPress={() => navigation.navigate('Settings')}
               style={styles.settingsBtn}
@@ -83,7 +82,10 @@ export default function HomeScreen({ navigation }) {
 
         {/* Profile Card */}
         <TouchableOpacity 
-          style={[styles.profileCard, { backgroundColor: theme.card, borderWidth: darkMode ? 1 : 0, borderColor: theme.border }]}
+          style={[
+            styles.profileCard, 
+            { backgroundColor: theme.card, borderWidth: darkMode ? 1 : 0, borderColor: theme.border }
+          ]}
           activeOpacity={0.85}
           onPress={() => navigation.navigate('Profile')}
         >
@@ -123,6 +125,8 @@ export default function HomeScreen({ navigation }) {
                 {profile.university.short_name || profile.university.name} • {profile.department || profile.faculty || ''}
               </Text>
             ) : null}
+
+            <Text style={styles.pointsHint}>🏆 {profile?.points || 0} pts</Text>
             <Text style={styles.tapHint}>{t('tapProfile')}</Text>
           </View>
         </TouchableOpacity>
@@ -204,6 +208,15 @@ export default function HomeScreen({ navigation }) {
             <Text style={[styles.cardTitle, { color: theme.text }]}>{t('clubs')}</Text>
             <Text style={[styles.cardSubtitle, { color: theme.subText }]}>Associations & membership</Text>
           </TouchableOpacity>
+
+          <TouchableOpacity
+            style={[styles.card, { backgroundColor: darkMode ? '#1e293b' : '#fefce8' }]}
+            onPress={() => navigation.navigate('Leaderboard')}
+          >
+            <Text style={styles.cardIcon}>🏆</Text>
+            <Text style={[styles.cardTitle, { color: theme.text }]}>Leaderboard</Text>
+            <Text style={[styles.cardSubtitle, { color: theme.subText }]}>Top contributors & badges</Text>
+          </TouchableOpacity>
         </View>
       </ScrollView>
     </SafeAreaView>
@@ -216,103 +229,59 @@ const styles = StyleSheet.create({
   topBlueBorder: { height: 6, backgroundColor: '#3b82f6', width: '100%' },
   scrollContent: { paddingBottom: 30 },
   topNav: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingHorizontal: 20,
-    paddingTop: 20,
-    paddingBottom: 12,
+    flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
+    paddingHorizontal: 20, paddingTop: 20, paddingBottom: 12,
   },
   appName: { fontSize: 20, fontWeight: '900', color: '#8b5cf6' },
   navActions: { flexDirection: 'row', alignItems: 'center' },
   inboxBtn: {
-    backgroundColor: '#f3e8ff',
-    paddingVertical: 6,
-    paddingHorizontal: 12,
-    borderRadius: 15,
-    marginRight: 10,
+    backgroundColor: '#f3e8ff', paddingVertical: 6, paddingHorizontal: 12,
+    borderRadius: 15, marginRight: 10,
   },
   inboxText: { color: '#8b5cf6', fontSize: 12, fontWeight: 'bold' },
   settingsBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: '#f1f5f9',
-    justifyContent: 'center',
-    alignItems: 'center',
+    width: 36, height: 36, borderRadius: 18, backgroundColor: '#f1f5f9',
+    justifyContent: 'center', alignItems: 'center',
   },
   settingsIcon: { fontSize: 18 },
 
   profileCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginHorizontal: 20,
-    marginTop: 8,
-    padding: 20,
-    borderRadius: 20,
-    shadowColor: '#8b5cf6',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.1,
-    shadowRadius: 10,
-    elevation: 5,
+    flexDirection: 'row', alignItems: 'center', marginHorizontal: 20, marginTop: 8,
+    padding: 20, borderRadius: 20, shadowColor: '#8b5cf6',
+    shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.1, shadowRadius: 10, elevation: 5,
   },
   avatar: {
-    width: 60,
-    height: 60,
-    borderRadius: 30,
-    backgroundColor: '#8b5cf6',
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginRight: 15,
+    width: 60, height: 60, borderRadius: 30, backgroundColor: '#8b5cf6',
+    justifyContent: 'center', alignItems: 'center', marginRight: 15,
   },
-  avatarImage: {
-    width: 60,
-    height: 60,
-    borderRadius: 30,
-    marginRight: 15,
-    backgroundColor: '#e2e8f0',
-  },
+  avatarImage: { width: 60, height: 60, borderRadius: 30, marginRight: 15, backgroundColor: '#e2e8f0' },
   avatarText: { color: '#ffffff', fontSize: 26, fontWeight: 'bold' },
   userInfo: { justifyContent: 'center', flex: 1 },
   greeting: { fontSize: 20, fontWeight: 'bold', marginBottom: 6, textTransform: 'capitalize' },
   roleBadge: { alignSelf: 'flex-start', paddingVertical: 4, paddingHorizontal: 10, borderRadius: 12, marginBottom: 4 },
   roleText: { fontSize: 12, fontWeight: 'bold' },
   uniSubText: { fontSize: 12, marginTop: 4 },
-  tapHint: { fontSize: 11, color: '#8b5cf6', marginTop: 6, fontWeight: '600' },
+  pointsHint: { fontSize: 11, color: '#b45309', marginTop: 4, fontWeight: 'bold' },
+  tapHint: { fontSize: 11, color: '#8b5cf6', marginTop: 3, fontWeight: '600' },
+
   moderationBanner: {
-    backgroundColor: '#ede9fe',
-    marginHorizontal: 20,
-    marginTop: 15,
-    padding: 15,
-    borderRadius: 15,
-    borderWidth: 1,
-    borderColor: '#c4b5fd',
+    backgroundColor: '#ede9fe', marginHorizontal: 20, marginTop: 15,
+    padding: 15, borderRadius: 15, borderWidth: 1, borderColor: '#c4b5fd',
   },
   moderationBannerTitle: { fontSize: 16, fontWeight: 'bold', color: '#5b21b6' },
   moderationBannerSub: { fontSize: 12, color: '#6d28d9', marginTop: 3 },
   safetyCard: {
-    backgroundColor: '#fef2f2',
-    marginHorizontal: 20,
-    marginTop: 15,
-    padding: 15,
-    borderRadius: 15,
-    borderWidth: 1,
-    borderColor: '#fecaca',
+    backgroundColor: '#fef2f2', marginHorizontal: 20, marginTop: 15,
+    padding: 15, borderRadius: 15, borderWidth: 1, borderColor: '#fecaca',
   },
   safetyTitle: { fontSize: 14, fontWeight: 'bold', color: '#b91c1c', marginBottom: 4 },
   safetyText: { fontSize: 12, color: '#7f1d1d', lineHeight: 18 },
   sectionTitle: { fontSize: 18, fontWeight: 'bold', marginHorizontal: 20, marginTop: 30, marginBottom: 15 },
   gridContainer: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', paddingHorizontal: 20 },
   card: {
-    width: '48%',
-    padding: 20,
-    borderRadius: 20,
-    marginBottom: 15,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.05,
-    shadowRadius: 5,
-    elevation: 3,
+    width: '48%', padding: 20, borderRadius: 20, marginBottom: 15,
+    shadowColor: '#000', shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.05, shadowRadius: 5, elevation: 3,
   },
   cardIcon: { fontSize: 32, marginBottom: 15 },
   cardTitle: { fontSize: 16, fontWeight: 'bold', marginBottom: 5 },

@@ -16,6 +16,7 @@ import PendingApprovalScreen from './screens/PendingApprovalScreen';
 import HomeScreen from './screens/HomeScreen';
 import ProfileScreen from './screens/ProfileScreen';
 import SettingsScreen from './screens/SettingsScreen';
+import LeaderboardScreen from './screens/LeaderboardScreen';
 import MentorListScreen from './screens/MentorListScreen';
 import RequestsScreen from './screens/RequestsScreen';
 import ConnectionsScreen from './screens/ConnectionsScreen';
@@ -153,6 +154,7 @@ export default function App() {
           <Stack.Screen name="Home" component={HomeScreen} />
           <Stack.Screen name="Profile" component={ProfileScreen} />
           <Stack.Screen name="Settings" component={SettingsScreen} />
+          <Stack.Screen name="Leaderboard" component={LeaderboardScreen} />
           <Stack.Screen name="MentorList" component={MentorListScreen} />
           <Stack.Screen name="Requests" component={RequestsScreen} />
           <Stack.Screen name="Connections" component={ConnectionsScreen} />

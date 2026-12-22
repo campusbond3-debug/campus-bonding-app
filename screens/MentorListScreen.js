@@ -1,23 +1,24 @@
 import React, { useState, useEffect } from 'react';
 import { 
   StyleSheet, Text, View, SafeAreaView, FlatList, TouchableOpacity, 
-  Alert, ActivityIndicator, TextInput, Modal, Platform, ScrollView 
+  Alert, ActivityIndicator, TextInput, Modal, Platform, ScrollView, Image 
 } from 'react-native';
 import { supabase } from '../lib/supabase';
 import { calculateAcademicStatus, getEffectiveRole } from '../lib/academicStatus';
+import { useSettings } from '../lib/SettingsContext';
 
 export default function MentorListScreen({ navigation }) {
+  const { theme, darkMode } = useSettings();
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [pageTitle, setPageTitle] = useState('Find People');
   const [currentUserId, setCurrentUserId] = useState(null);
   const [requestingIds, setRequestingIds] = useState([]);
 
-  // সার্চ ও ফিল্টার স্টেট
   const [searchQuery, setSearchQuery] = useState('');
   const [universities, setUniversities] = useState([]);
-  const [selectedUniId, setSelectedUniId] = useState(null); // null = All
-  const [selectedFaculty, setSelectedFaculty] = useState(null); // null = All
+  const [selectedUniId, setSelectedUniId] = useState(null);
+  const [selectedFaculty, setSelectedFaculty] = useState(null);
   const [uniModalVisible, setUniModalVisible] = useState(false);
   const [facultyModalVisible, setFacultyModalVisible] = useState(false);
 
@@ -45,7 +46,6 @@ export default function MentorListScreen({ navigation }) {
       if (!user) return;
       setCurrentUserId(user.id);
 
-      // বর্তমান ইউজারের প্রোফাইল থেকে effectiveRole বের করা
       const { data: myProfile } = await supabase
         .from('profiles')
         .select('role, account_type, academic_badge')
@@ -58,7 +58,6 @@ export default function MentorListScreen({ navigation }) {
         myProfile?.academic_badge
       );
 
-      // কোন রোলগুলো দেখানো হবে
       let targetRoles = [];
       let title = 'Find People';
 
@@ -74,7 +73,6 @@ export default function MentorListScreen({ navigation }) {
       }
       setPageTitle(title);
 
-      // ইউজারদের সাথে তাদের বিশ্ববিদ্যালয়ের তথ্যও নিয়ে আসা
       const { data, error } = await supabase
         .from('profiles')
         .select(`
@@ -84,7 +82,8 @@ export default function MentorListScreen({ navigation }) {
         .in('role', targetRoles)
         .neq('id', user.id)
         .eq('is_approved', true)
-        .eq('is_suspended', false);
+        .eq('is_suspended', false)
+        .order('points', { ascending: false });
 
       if (error) throw error;
       setUsers(data || []);
@@ -118,10 +117,8 @@ export default function MentorListScreen({ navigation }) {
     }
   }
 
-  // ইউজার লিস্ট থেকে ডাইনামিক ফ্যাকাল্টি অপশন তৈরি
   const availableFaculties = [...new Set(users.map((u) => u.faculty).filter(Boolean))].sort();
 
-  // ফিল্টার ও সার্চ প্রয়োগ
   const filteredUsers = users.filter((u) => {
     const q = searchQuery.trim().toLowerCase();
     const displayName = (u.full_name || u.username || u.email || '').toLowerCase();
@@ -138,7 +135,6 @@ export default function MentorListScreen({ navigation }) {
     ? selectedUniObj.short_name || selectedUniObj.name
     : 'All Universities';
   const facultyButtonLabel = selectedFaculty || 'All Faculties';
-
   const hasActiveFilters = !!selectedUniId || !!selectedFaculty;
 
   function clearFilters() {
@@ -153,7 +149,6 @@ export default function MentorListScreen({ navigation }) {
     const firstLetter = displayName.charAt(0).toUpperCase();
     const isRequesting = requestingIds.includes(item.id);
 
-    // রোল অনুযায়ী অ্যাভাটার রঙ
     let avatarColor = '#10b981';
     if (item.role === 'junior') avatarColor = '#3b82f6';
     else if (item.role === 'teacher') avatarColor = '#f59e0b';
@@ -162,20 +157,41 @@ export default function MentorListScreen({ navigation }) {
     const deptOrFaculty = item.department || item.faculty || '';
 
     return (
-      <View style={styles.mentorCard}>
-        <View style={[styles.avatar, { backgroundColor: avatarColor }]}>
-          <Text style={styles.avatarText}>{firstLetter}</Text>
-        </View>
+      <View style={[styles.mentorCard, { backgroundColor: theme.card, borderColor: theme.border, borderWidth: darkMode ? 1 : 0 }]}>
+        {item.avatar_url ? (
+          <Image source={{ uri: item.avatar_url }} style={styles.avatarImg} />
+        ) : (
+          <View style={[styles.avatar, { backgroundColor: avatarColor }]}>
+            <Text style={styles.avatarText}>{firstLetter}</Text>
+          </View>
+        )}
 
         <View style={styles.infoContainer}>
-          <Text style={styles.name} numberOfLines={1}>{displayName}</Text>
-          <View style={[styles.badgeInline, { backgroundColor: status.badgeBg }]}>
-            <Text style={[styles.badgeInlineText, { color: status.badgeColor }]}>
-              {status.badgeLabel}
-            </Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap' }}>
+            <Text style={[styles.name, { color: theme.text }]} numberOfLines={1}>{displayName}</Text>
+            {item.is_super_admin && (
+              <View style={styles.modTag}>
+                <Text style={styles.modTagText}>👑 Super Admin</Text>
+              </View>
+            )}
+            {!item.is_super_admin && item.is_admin && (
+              <View style={styles.modTag}>
+                <Text style={styles.modTagText}>🛡️ Moderator</Text>
+              </View>
+            )}
           </View>
+
+          <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', marginTop: 4 }}>
+            <View style={[styles.badgeInline, { backgroundColor: status.badgeBg }]}>
+              <Text style={[styles.badgeInlineText, { color: status.badgeColor }]}>
+                {status.badgeLabel}
+              </Text>
+            </View>
+            <Text style={[styles.pointsText, { color: theme.subText }]}> ⭐ {item.points || 0} pts</Text>
+          </View>
+
           {(uniShort || deptOrFaculty) ? (
-            <Text style={styles.metaText} numberOfLines={1}>
+            <Text style={[styles.metaText, { color: theme.subText }]} numberOfLines={1}>
               {uniShort ? `🏛️ ${uniShort}` : ''}{uniShort && deptOrFaculty ? ' • ' : ''}{deptOrFaculty ? `📚 ${deptOrFaculty}` : ''}
             </Text>
           ) : null}
@@ -195,19 +211,18 @@ export default function MentorListScreen({ navigation }) {
   };
 
   return (
-    <SafeAreaView style={styles.container}>
-      <View style={styles.header}>
+    <SafeAreaView style={[styles.container, { backgroundColor: theme.background }]}>
+      <View style={[styles.header, { backgroundColor: theme.headerBg, borderBottomColor: theme.border }]}>
         <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backBtn}>
           <Text style={styles.backBtnText}>← Back</Text>
         </TouchableOpacity>
-        <Text style={styles.headerTitle}>{pageTitle}</Text>
+        <Text style={[styles.headerTitle, { color: theme.text }]}>{pageTitle}</Text>
         <View style={styles.headerRightSpace} />
       </View>
 
-      {/* সার্চ বার */}
-      <View style={styles.searchContainer}>
+      <View style={[styles.searchContainer, { backgroundColor: theme.headerBg }]}>
         <TextInput
-          style={styles.searchInput}
+          style={[styles.searchInput, { backgroundColor: theme.inputBg, color: theme.text }]}
           placeholder="Search by name or username..."
           placeholderTextColor="#94a3b8"
           value={searchQuery}
@@ -216,22 +231,21 @@ export default function MentorListScreen({ navigation }) {
         />
       </View>
 
-      {/* ফিল্টার বার */}
-      <View style={styles.filterBar}>
+      <View style={[styles.filterBar, { backgroundColor: theme.headerBg, borderBottomColor: theme.border }]}>
         <TouchableOpacity
-          style={[styles.filterBtn, selectedUniId && styles.filterBtnActive]}
+          style={[styles.filterBtn, { backgroundColor: theme.inputBg }, selectedUniId && styles.filterBtnActive]}
           onPress={() => setUniModalVisible(true)}
         >
-          <Text style={[styles.filterBtnText, selectedUniId && styles.filterBtnTextActive]} numberOfLines={1}>
+          <Text style={[styles.filterBtnText, { color: theme.subText }, selectedUniId && styles.filterBtnTextActive]} numberOfLines={1}>
             🏛️ {uniButtonLabel}
           </Text>
         </TouchableOpacity>
 
         <TouchableOpacity
-          style={[styles.filterBtn, selectedFaculty && styles.filterBtnActive]}
+          style={[styles.filterBtn, { backgroundColor: theme.inputBg }, selectedFaculty && styles.filterBtnActive]}
           onPress={() => setFacultyModalVisible(true)}
         >
-          <Text style={[styles.filterBtnText, selectedFaculty && styles.filterBtnTextActive]} numberOfLines={1}>
+          <Text style={[styles.filterBtnText, { color: theme.subText }, selectedFaculty && styles.filterBtnTextActive]} numberOfLines={1}>
             📚 {facultyButtonLabel}
           </Text>
         </TouchableOpacity>
@@ -243,7 +257,6 @@ export default function MentorListScreen({ navigation }) {
         )}
       </View>
 
-      {/* মেইন লিস্ট */}
       {loading ? (
         <View style={styles.loader}>
           <ActivityIndicator size="large" color="#8b5cf6" />
@@ -257,10 +270,8 @@ export default function MentorListScreen({ navigation }) {
           keyboardShouldPersistTaps="handled"
           ListEmptyComponent={
             <View style={styles.emptyState}>
-              <Text style={styles.emptyText}>
-                {hasActiveFilters || searchQuery
-                  ? 'No users match your filters.'
-                  : 'No users found yet.'}
+              <Text style={[styles.emptyText, { color: theme.subText }]}>
+                {hasActiveFilters || searchQuery ? 'No users match your filters.' : 'No users found yet.'}
               </Text>
               {hasActiveFilters && (
                 <TouchableOpacity style={styles.resetBtn} onPress={clearFilters}>
@@ -273,40 +284,30 @@ export default function MentorListScreen({ navigation }) {
       )}
 
       {/* University Filter Modal */}
-      <Modal
-        visible={uniModalVisible}
-        animationType="slide"
-        onRequestClose={() => setUniModalVisible(false)}
-      >
-        <SafeAreaView style={styles.modalContainer}>
-          <View style={styles.modalHeader}>
-            <Text style={styles.modalTitle}>Filter by University</Text>
+      <Modal visible={uniModalVisible} animationType="slide" onRequestClose={() => setUniModalVisible(false)}>
+        <SafeAreaView style={[styles.modalContainer, { backgroundColor: theme.background }]}>
+          <View style={[styles.modalHeader, { borderBottomColor: theme.border }]}>
+            <Text style={[styles.modalTitle, { color: theme.text }]}>Filter by University</Text>
             <TouchableOpacity onPress={() => setUniModalVisible(false)}>
               <Text style={styles.modalClose}>Close</Text>
             </TouchableOpacity>
           </View>
           <ScrollView keyboardShouldPersistTaps="handled">
             <TouchableOpacity
-              style={[styles.modalItem, !selectedUniId && styles.modalItemActive]}
-              onPress={() => {
-                setSelectedUniId(null);
-                setUniModalVisible(false);
-              }}
+              style={[styles.modalItem, { borderBottomColor: theme.border }, !selectedUniId && styles.modalItemActive]}
+              onPress={() => { setSelectedUniId(null); setUniModalVisible(false); }}
             >
-              <Text style={[styles.modalItemText, !selectedUniId && styles.modalItemTextActive]}>
+              <Text style={[styles.modalItemText, { color: theme.text }, !selectedUniId && styles.modalItemTextActive]}>
                 All Universities
               </Text>
             </TouchableOpacity>
             {universities.map((u) => (
               <TouchableOpacity
                 key={u.id}
-                style={[styles.modalItem, selectedUniId === u.id && styles.modalItemActive]}
-                onPress={() => {
-                  setSelectedUniId(u.id);
-                  setUniModalVisible(false);
-                }}
+                style={[styles.modalItem, { borderBottomColor: theme.border }, selectedUniId === u.id && styles.modalItemActive]}
+                onPress={() => { setSelectedUniId(u.id); setUniModalVisible(false); }}
               >
-                <Text style={[styles.modalItemText, selectedUniId === u.id && styles.modalItemTextActive]}>
+                <Text style={[styles.modalItemText, { color: theme.text }, selectedUniId === u.id && styles.modalItemTextActive]}>
                   {u.name}{u.short_name ? ` (${u.short_name})` : ''}
                 </Text>
               </TouchableOpacity>
@@ -316,27 +317,20 @@ export default function MentorListScreen({ navigation }) {
       </Modal>
 
       {/* Faculty Filter Modal */}
-      <Modal
-        visible={facultyModalVisible}
-        animationType="slide"
-        onRequestClose={() => setFacultyModalVisible(false)}
-      >
-        <SafeAreaView style={styles.modalContainer}>
-          <View style={styles.modalHeader}>
-            <Text style={styles.modalTitle}>Filter by Faculty</Text>
+      <Modal visible={facultyModalVisible} animationType="slide" onRequestClose={() => setFacultyModalVisible(false)}>
+        <SafeAreaView style={[styles.modalContainer, { backgroundColor: theme.background }]}>
+          <View style={[styles.modalHeader, { borderBottomColor: theme.border }]}>
+            <Text style={[styles.modalTitle, { color: theme.text }]}>Filter by Faculty</Text>
             <TouchableOpacity onPress={() => setFacultyModalVisible(false)}>
               <Text style={styles.modalClose}>Close</Text>
             </TouchableOpacity>
           </View>
           <ScrollView keyboardShouldPersistTaps="handled">
             <TouchableOpacity
-              style={[styles.modalItem, !selectedFaculty && styles.modalItemActive]}
-              onPress={() => {
-                setSelectedFaculty(null);
-                setFacultyModalVisible(false);
-              }}
+              style={[styles.modalItem, { borderBottomColor: theme.border }, !selectedFaculty && styles.modalItemActive]}
+              onPress={() => { setSelectedFaculty(null); setFacultyModalVisible(false); }}
             >
-              <Text style={[styles.modalItemText, !selectedFaculty && styles.modalItemTextActive]}>
+              <Text style={[styles.modalItemText, { color: theme.text }, !selectedFaculty && styles.modalItemTextActive]}>
                 All Faculties
               </Text>
             </TouchableOpacity>
@@ -346,13 +340,10 @@ export default function MentorListScreen({ navigation }) {
               availableFaculties.map((fac) => (
                 <TouchableOpacity
                   key={fac}
-                  style={[styles.modalItem, selectedFaculty === fac && styles.modalItemActive]}
-                  onPress={() => {
-                    setSelectedFaculty(fac);
-                    setFacultyModalVisible(false);
-                  }}
+                  style={[styles.modalItem, { borderBottomColor: theme.border }, selectedFaculty === fac && styles.modalItemActive]}
+                  onPress={() => { setSelectedFaculty(fac); setFacultyModalVisible(false); }}
                 >
-                  <Text style={[styles.modalItemText, selectedFaculty === fac && styles.modalItemTextActive]}>
+                  <Text style={[styles.modalItemText, { color: theme.text }, selectedFaculty === fac && styles.modalItemTextActive]}>
                     {fac}
                   </Text>
                 </TouchableOpacity>
@@ -366,136 +357,63 @@ export default function MentorListScreen({ navigation }) {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#f8fafc' },
+  container: { flex: 1 },
   header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    padding: 15,
-    backgroundColor: '#ffffff',
-    borderBottomWidth: 1,
-    borderBottomColor: '#e2e8f0',
-    paddingTop: Platform.OS === 'android' ? 40 : 15,
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
+    padding: 15, borderBottomWidth: 1, paddingTop: Platform.OS === 'android' ? 40 : 15,
   },
   backBtn: { padding: 5 },
   backBtnText: { fontSize: 16, color: '#8b5cf6', fontWeight: 'bold' },
-  headerTitle: { fontSize: 18, fontWeight: 'bold', color: '#1e293b' },
+  headerTitle: { fontSize: 18, fontWeight: 'bold' },
   headerRightSpace: { width: 50 },
 
-  searchContainer: { paddingHorizontal: 15, paddingTop: 12, paddingBottom: 6, backgroundColor: '#ffffff' },
-  searchInput: {
-    backgroundColor: '#f1f5f9',
-    borderRadius: 10,
-    paddingHorizontal: 15,
-    paddingVertical: 10,
-    fontSize: 15,
-    color: '#1e293b',
-  },
+  searchContainer: { paddingHorizontal: 15, paddingTop: 12, paddingBottom: 6 },
+  searchInput: { borderRadius: 10, paddingHorizontal: 15, paddingVertical: 10, fontSize: 15 },
 
   filterBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 15,
-    paddingBottom: 10,
-    paddingTop: 6,
-    backgroundColor: '#ffffff',
+    flexDirection: 'row', alignItems: 'center', paddingHorizontal: 15, paddingBottom: 10, paddingTop: 6,
     borderBottomWidth: 1,
-    borderBottomColor: '#f1f5f9',
   },
-  filterBtn: {
-    flex: 1,
-    backgroundColor: '#f1f5f9',
-    paddingVertical: 8,
-    paddingHorizontal: 12,
-    borderRadius: 20,
-    marginRight: 8,
-    borderWidth: 1,
-    borderColor: '#e2e8f0',
-  },
+  filterBtn: { flex: 1, paddingVertical: 8, paddingHorizontal: 12, borderRadius: 20, marginRight: 8, borderWidth: 1, borderColor: '#e2e8f0' },
   filterBtnActive: { backgroundColor: '#ede9fe', borderColor: '#8b5cf6' },
-  filterBtnText: { color: '#475569', fontSize: 13, fontWeight: '500' },
+  filterBtnText: { fontSize: 13, fontWeight: '500' },
   filterBtnTextActive: { color: '#6d28d9', fontWeight: 'bold' },
-  clearBtn: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: '#fee2e2',
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
+  clearBtn: { width: 32, height: 32, borderRadius: 16, backgroundColor: '#fee2e2', justifyContent: 'center', alignItems: 'center' },
   clearBtnText: { color: '#ef4444', fontWeight: 'bold', fontSize: 16 },
 
   loader: { flex: 1, justifyContent: 'center', alignItems: 'center' },
   listContent: { padding: 15 },
   mentorCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#ffffff',
-    padding: 15,
-    borderRadius: 15,
-    marginBottom: 12,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.05,
-    shadowRadius: 5,
-    elevation: 2,
+    flexDirection: 'row', alignItems: 'center', padding: 15, borderRadius: 15, marginBottom: 12,
+    shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.05, shadowRadius: 5, elevation: 2,
   },
-  avatar: {
-    width: 50,
-    height: 50,
-    borderRadius: 25,
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginRight: 12,
-  },
+  avatar: { width: 50, height: 50, borderRadius: 25, justifyContent: 'center', alignItems: 'center', marginRight: 12 },
+  avatarImg: { width: 50, height: 50, borderRadius: 25, marginRight: 12, backgroundColor: '#e2e8f0' },
   avatarText: { color: '#ffffff', fontSize: 20, fontWeight: 'bold' },
   infoContainer: { flex: 1, marginRight: 8 },
-  name: { fontSize: 15, fontWeight: 'bold', color: '#1e293b', textTransform: 'capitalize' },
-  badgeInline: {
-    alignSelf: 'flex-start',
-    paddingVertical: 2,
-    paddingHorizontal: 8,
-    borderRadius: 10,
-    marginTop: 4,
-  },
+  name: { fontSize: 15, fontWeight: 'bold', textTransform: 'capitalize' },
+  modTag: { backgroundColor: '#e0f2fe', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 8, marginLeft: 6 },
+  modTagText: { fontSize: 10, fontWeight: 'bold', color: '#0369a1' },
+  badgeInline: { paddingVertical: 2, paddingHorizontal: 8, borderRadius: 10 },
   badgeInlineText: { fontSize: 11, fontWeight: 'bold' },
-  metaText: { fontSize: 11, color: '#64748b', marginTop: 4 },
-  connectBtn: {
-    backgroundColor: '#eff6ff',
-    paddingVertical: 8,
-    paddingHorizontal: 12,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: '#bfdbfe',
-  },
+  pointsText: { fontSize: 11, fontWeight: 'bold', marginLeft: 4 },
+  metaText: { fontSize: 11, marginTop: 4 },
+  connectBtn: { backgroundColor: '#eff6ff', paddingVertical: 8, paddingHorizontal: 12, borderRadius: 10, borderWidth: 1, borderColor: '#bfdbfe' },
   connectBtnDisabled: { backgroundColor: '#e2e8f0', borderColor: '#cbd5e1' },
   connectBtnText: { color: '#2563eb', fontSize: 13, fontWeight: 'bold' },
 
   emptyState: { alignItems: 'center', marginTop: 50, paddingHorizontal: 20 },
-  emptyText: { fontSize: 15, color: '#64748b', textAlign: 'center' },
-  resetBtn: {
-    marginTop: 15,
-    backgroundColor: '#e0e7ff',
-    paddingVertical: 10,
-    paddingHorizontal: 20,
-    borderRadius: 10,
-  },
+  emptyText: { fontSize: 15, textAlign: 'center' },
+  resetBtn: { marginTop: 15, backgroundColor: '#e0e7ff', paddingVertical: 10, paddingHorizontal: 20, borderRadius: 10 },
   resetBtnText: { color: '#4338ca', fontWeight: 'bold' },
 
-  modalContainer: { flex: 1, backgroundColor: '#ffffff' },
-  modalHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    padding: 15,
-    borderBottomWidth: 1,
-    borderBottomColor: '#e2e8f0',
-  },
-  modalTitle: { fontSize: 18, fontWeight: 'bold', color: '#1e293b' },
+  modalContainer: { flex: 1 },
+  modalHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', padding: 15, borderBottomWidth: 1 },
+  modalTitle: { fontSize: 18, fontWeight: 'bold' },
   modalClose: { fontSize: 16, color: '#8b5cf6', fontWeight: 'bold' },
-  modalItem: { padding: 15, borderBottomWidth: 1, borderBottomColor: '#f1f5f9' },
+  modalItem: { padding: 15, borderBottomWidth: 1 },
   modalItemActive: { backgroundColor: '#ede9fe' },
-  modalItemText: { fontSize: 15, color: '#1e293b' },
+  modalItemText: { fontSize: 15 },
   modalItemTextActive: { color: '#6d28d9', fontWeight: 'bold' },
   noFacultiesText: { textAlign: 'center', color: '#94a3b8', marginTop: 30, padding: 20 },
 });

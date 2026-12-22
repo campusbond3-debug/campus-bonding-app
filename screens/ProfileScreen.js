@@ -1,22 +1,28 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { 
   StyleSheet, Text, View, SafeAreaView, TouchableOpacity, 
   Alert, ActivityIndicator, Platform, ScrollView, Image 
 } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { decode } from 'base64-arraybuffer';
+import { useFocusEffect } from '@react-navigation/native';
 import { supabase } from '../lib/supabase';
 import { calculateAcademicStatus } from '../lib/academicStatus';
+import { getLevelInfo, getUserBadges } from '../lib/gamification';
+import { useSettings } from '../lib/SettingsContext';
 
 export default function ProfileScreen({ navigation }) {
+  const { theme, darkMode } = useSettings();
   const [profile, setProfile] = useState(null);
   const [loading, setLoading] = useState(true);
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const [uploadingCover, setUploadingCover] = useState(false);
 
-  useEffect(() => {
-    fetchProfile();
-  }, []);
+  useFocusEffect(
+    React.useCallback(() => {
+      fetchProfile();
+    }, [])
+  );
 
   async function fetchProfile() {
     try {
@@ -43,7 +49,6 @@ export default function ProfileScreen({ navigation }) {
   }
 
   async function pickAndUploadImage(type) {
-    // type: 'avatar' বা 'cover'
     const permissionResult = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (permissionResult.granted === false) {
       return Alert.alert('Permission Required', 'Gallery access is needed.');
@@ -99,13 +104,16 @@ export default function ProfileScreen({ navigation }) {
 
   if (loading) {
     return (
-      <View style={styles.loaderContainer}>
+      <View style={[styles.loaderContainer, { backgroundColor: theme.background }]}>
         <ActivityIndicator size="large" color="#8b5cf6" />
       </View>
     );
   }
 
   const status = calculateAcademicStatus(profile);
+  const levelInfo = getLevelInfo(profile?.points);
+  const earnedBadges = getUserBadges(profile);
+
   const displayName = profile?.full_name || profile?.username || 'User';
   const firstLetter = displayName.charAt(0).toUpperCase();
   const uniName = profile?.university?.name || 'N/A';
@@ -113,12 +121,12 @@ export default function ProfileScreen({ navigation }) {
   const dept = profile?.department || profile?.faculty || 'N/A';
 
   return (
-    <SafeAreaView style={styles.container}>
-      <View style={styles.header}>
+    <SafeAreaView style={[styles.container, { backgroundColor: theme.background }]}>
+      <View style={[styles.header, { backgroundColor: theme.headerBg, borderBottomColor: theme.border }]}>
         <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backBtn}>
           <Text style={styles.backBtnText}>← Back</Text>
         </TouchableOpacity>
-        <Text style={styles.headerTitle}>My Profile</Text>
+        <Text style={[styles.headerTitle, { color: theme.text }]}>My Profile</Text>
         <View style={{ width: 50 }} />
       </View>
 
@@ -141,7 +149,7 @@ export default function ProfileScreen({ navigation }) {
           </TouchableOpacity>
         </View>
 
-        {/* Avatar */}
+        {/* Avatar & Badges */}
         <View style={styles.avatarSection}>
           <View style={styles.avatarWrapper}>
             {profile?.avatar_url ? (
@@ -160,36 +168,66 @@ export default function ProfileScreen({ navigation }) {
             </TouchableOpacity>
           </View>
 
-          <Text style={styles.name}>{displayName}</Text>
-          <Text style={styles.username}>@{profile?.username || 'user'}</Text>
+          <Text style={[styles.name, { color: theme.text }]}>{displayName}</Text>
+          <Text style={[styles.username, { color: theme.subText }]}>@{profile?.username || 'user'}</Text>
 
-          <View style={[styles.badge, { backgroundColor: status.badgeBg }]}>
-            <Text style={[styles.badgeText, { color: status.badgeColor }]}>{status.badgeLabel}</Text>
+          {/* Role & Admin Tags */}
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', marginTop: 8 }}>
+            {profile?.is_super_admin && (
+              <View style={[styles.roleBadge, { backgroundColor: '#ede9fe', marginRight: 6 }]}>
+                <Text style={[styles.roleBadgeText, { color: '#6d28d9' }]}>👑 Super Admin</Text>
+              </View>
+            )}
+            {!profile?.is_super_admin && profile?.is_admin && (
+              <View style={[styles.roleBadge, { backgroundColor: '#e0f2fe', marginRight: 6 }]}>
+                <Text style={[styles.roleBadgeText, { color: '#0369a1' }]}>🛡️ Moderator</Text>
+              </View>
+            )}
+            <View style={[styles.roleBadge, { backgroundColor: status.badgeBg }]}>
+              <Text style={[styles.roleBadgeText, { color: status.badgeColor }]}>{status.badgeLabel}</Text>
+            </View>
           </View>
+
+          {/* Points Banner */}
+          <View style={styles.pointsBanner}>
+            <Text style={styles.pointsBig}>🏆 {profile?.points || 0} Points</Text>
+            <Text style={styles.pointsLevel}>{levelInfo.title}</Text>
+          </View>
+
+          {/* Earned Badges */}
+          {earnedBadges.length > 0 && (
+            <View style={styles.badgesWrap}>
+              {earnedBadges.map(b => (
+                <View key={b.key} style={[styles.earnedBadge, { backgroundColor: b.bg }]}>
+                  <Text style={[styles.earnedBadgeText, { color: b.color }]}>{b.label}</Text>
+                </View>
+              ))}
+            </View>
+          )}
         </View>
 
-        {/* Info Cards */}
-        <View style={styles.infoCard}>
-          <Text style={styles.infoLabel}>🏛️ University</Text>
-          <Text style={styles.infoValue}>{uniName} {uniShort ? `(${uniShort})` : ''}</Text>
+        {/* Info Card */}
+        <View style={[styles.infoCard, { backgroundColor: theme.card, borderColor: theme.border }]}>
+          <Text style={[styles.infoLabel, { color: theme.subText }]}>🏛️ University</Text>
+          <Text style={[styles.infoValue, { color: theme.text }]}>{uniName} {uniShort ? `(${uniShort})` : ''}</Text>
 
-          <Text style={styles.infoLabel}>📚 Faculty / Department</Text>
-          <Text style={styles.infoValue}>{dept}</Text>
+          <Text style={[styles.infoLabel, { color: theme.subText }]}>📚 Faculty / Department</Text>
+          <Text style={[styles.infoValue, { color: theme.text }]}>{dept}</Text>
 
-          <Text style={styles.infoLabel}>📧 Official Email</Text>
-          <Text style={styles.infoValue}>{profile?.email}</Text>
+          <Text style={[styles.infoLabel, { color: theme.subText }]}>📧 Official Email</Text>
+          <Text style={[styles.infoValue, { color: theme.text }]}>{profile?.email}</Text>
 
           {profile?.account_type === 'student' && (
             <>
-              <Text style={styles.infoLabel}>🎓 Admission Year</Text>
-              <Text style={styles.infoValue}>{profile?.admission_year || 'N/A'}</Text>
+              <Text style={[styles.infoLabel, { color: theme.subText }]}>🎓 Admission Year</Text>
+              <Text style={[styles.infoValue, { color: theme.text }]}>{profile?.admission_year || 'N/A'}</Text>
             </>
           )}
 
           {profile?.designation && (
             <>
-              <Text style={styles.infoLabel}>👨‍🏫 Designation</Text>
-              <Text style={styles.infoValue}>{profile.designation}</Text>
+              <Text style={[styles.infoLabel, { color: theme.subText }]}>👨‍🏫 Designation</Text>
+              <Text style={[styles.infoValue, { color: theme.text }]}>{profile.designation}</Text>
             </>
           )}
         </View>
@@ -199,16 +237,15 @@ export default function ProfileScreen({ navigation }) {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#f8fafc' },
+  container: { flex: 1 },
   loaderContainer: { flex: 1, justifyContent: 'center', alignItems: 'center' },
   header: { 
     flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', 
-    padding: 15, backgroundColor: '#ffffff', borderBottomWidth: 1, borderBottomColor: '#e2e8f0', 
-    paddingTop: Platform.OS === 'android' ? 40 : 15 
+    padding: 15, borderBottomWidth: 1, paddingTop: Platform.OS === 'android' ? 40 : 15 
   },
   backBtn: { padding: 5 },
   backBtnText: { fontSize: 16, color: '#8b5cf6', fontWeight: 'bold' },
-  headerTitle: { fontSize: 18, fontWeight: 'bold', color: '#1e293b' },
+  headerTitle: { fontSize: 18, fontWeight: 'bold' },
 
   coverContainer: { height: 160, backgroundColor: '#ede9fe', position: 'relative' },
   coverImage: { width: '100%', height: '100%' },
@@ -236,15 +273,26 @@ const styles = StyleSheet.create({
     width: 32, height: 32, borderRadius: 16, justifyContent: 'center', 
     alignItems: 'center', borderWidth: 2, borderColor: '#ffffff' 
   },
-  name: { fontSize: 22, fontWeight: 'bold', color: '#1e293b', marginTop: 10 },
-  username: { fontSize: 14, color: '#64748b', marginTop: 2 },
-  badge: { marginTop: 8, paddingVertical: 4, paddingHorizontal: 12, borderRadius: 12 },
-  badgeText: { fontSize: 13, fontWeight: 'bold' },
+  name: { fontSize: 22, fontWeight: 'bold', marginTop: 10, textTransform: 'capitalize' },
+  username: { fontSize: 14, marginTop: 2 },
+
+  roleBadge: { paddingVertical: 4, paddingHorizontal: 12, borderRadius: 12 },
+  roleBadgeText: { fontSize: 12, fontWeight: 'bold' },
+
+  pointsBanner: {
+    marginTop: 15, backgroundColor: '#ede9fe', paddingHorizontal: 20, paddingVertical: 10,
+    borderRadius: 14, alignItems: 'center',
+  },
+  pointsBig: { fontSize: 16, fontWeight: 'bold', color: '#5b21b6' },
+  pointsLevel: { fontSize: 13, color: '#6d28d9', marginTop: 2, fontWeight: '600' },
+
+  badgesWrap: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', marginTop: 12, paddingHorizontal: 15 },
+  earnedBadge: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: 12, margin: 4 },
+  earnedBadgeText: { fontSize: 11, fontWeight: 'bold' },
 
   infoCard: { 
-    backgroundColor: '#ffffff', marginHorizontal: 20, marginTop: 25, 
-    padding: 20, borderRadius: 15, borderWidth: 1, borderColor: '#e2e8f0' 
+    marginHorizontal: 20, marginTop: 20, padding: 20, borderRadius: 15, borderWidth: 1 
   },
-  infoLabel: { fontSize: 12, color: '#64748b', marginTop: 12 },
-  infoValue: { fontSize: 15, fontWeight: 'bold', color: '#1e293b', marginTop: 2 },
+  infoLabel: { fontSize: 12, marginTop: 12 },
+  infoValue: { fontSize: 15, fontWeight: 'bold', marginTop: 2 },
 });

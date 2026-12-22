@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { 
   StyleSheet, Text, View, SafeAreaView, TouchableOpacity, 
   ActivityIndicator, Alert, Platform, ScrollView 
@@ -39,7 +39,6 @@ export default function ModerationDashboardScreen({ navigation }) {
 
       setIsSuperAdmin(!!myProfile.is_super_admin);
 
-      // Counts
       const { count: approvals } = await supabase
         .from('profiles')
         .select('id', { count: 'exact', head: true })
@@ -128,6 +127,18 @@ export default function ModerationDashboardScreen({ navigation }) {
             <Text style={styles.actionSubtitle}>Handle ragging & harassment reports</Text>
           </View>
           <Text style={styles.actionArrow}>→</Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity 
+          style={[styles.actionCard, { borderColor: '#3b82f6', backgroundColor: '#eff6ff' }]}
+          onPress={() => navigation.navigate('AdminAnalytics')}
+        >
+          <Text style={styles.actionIcon}>📊</Text>
+          <View style={styles.actionTextContainer}>
+            <Text style={[styles.actionTitle, { color: '#1d4ed8' }]}>Analytics Dashboard</Text>
+            <Text style={styles.actionSubtitle}>Users, reports, clubs & events stats</Text>
+          </View>
+          <Text style={[styles.actionArrow, { color: '#1d4ed8' }]}>→</Text>
         </TouchableOpacity>
 
         {isSuperAdmin && (

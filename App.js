@@ -39,6 +39,7 @@ import ModerationDashboardScreen from './screens/ModerationDashboardScreen';
 import PendingApprovalsScreen from './screens/PendingApprovalsScreen';
 import AdminReportsScreen from './screens/AdminReportsScreen';
 import AdminManagementScreen from './screens/AdminManagementScreen';
+import AdminAnalyticsScreen from './screens/AdminAnalyticsScreen';
 
 const Stack = createNativeStackNavigator();
 export const navigationRef = createNavigationContainerRef();
@@ -177,6 +178,7 @@ export default function App() {
           <Stack.Screen name="PendingApprovals" component={PendingApprovalsScreen} />
           <Stack.Screen name="AdminReports" component={AdminReportsScreen} />
           <Stack.Screen name="AdminManagement" component={AdminManagementScreen} />
+          <Stack.Screen name="AdminAnalytics" component={AdminAnalyticsScreen} />
         </Stack.Navigator>
       </NavigationContainer>
     </SettingsProvider>

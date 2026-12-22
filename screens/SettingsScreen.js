@@ -53,9 +53,19 @@ export default function SettingsScreen({ navigation }) {
           <Text style={styles.arrow}>→</Text>
         </TouchableOpacity>
 
+        <Text style={[styles.sectionTitle, { color: theme.subText, marginTop: 25 }]}>COMMUNITY</Text>
+
+        <TouchableOpacity
+          style={[styles.rowCard, { backgroundColor: theme.card, borderColor: theme.border }]}
+          onPress={() => navigation.navigate('Leaderboard')}
+        >
+          <Text style={[styles.rowTitle, { color: theme.text }]}>🏆 Leaderboard</Text>
+          <Text style={styles.arrow}>→</Text>
+        </TouchableOpacity>
+
         <Text style={[styles.sectionTitle, { color: theme.subText, marginTop: 25 }]}>{t('preferences')}</Text>
 
-        {/* ১নং: Dark Mode Toggle */}
+        {/* Dark Mode Toggle */}
         <View style={[styles.rowCard, { backgroundColor: theme.card, borderColor: theme.border }]}>
           <Text style={[styles.rowTitle, { color: theme.text }]}>🌙 {t('darkMode')}</Text>
           <Switch
@@ -66,7 +76,7 @@ export default function SettingsScreen({ navigation }) {
           />
         </View>
 
-        {/* ১নং: Language Toggle */}
+        {/* Language Toggle */}
         <View style={[styles.rowCard, { backgroundColor: theme.card, borderColor: theme.border }]}>
           <Text style={[styles.rowTitle, { color: theme.text }]}>🌐 {t('language')}</Text>
           <View style={{ flexDirection: 'row' }}>

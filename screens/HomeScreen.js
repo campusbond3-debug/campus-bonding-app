@@ -6,10 +6,12 @@ import {
 import { useFocusEffect } from '@react-navigation/native';
 import { supabase } from '../lib/supabase';
 import { calculateAcademicStatus } from '../lib/academicStatus';
+import { useSettings } from '../lib/SettingsContext';
 
 export default function HomeScreen({ navigation }) {
   const [profile, setProfile] = useState(null);
   const [loading, setLoading] = useState(true);
+  const { t, theme, darkMode } = useSettings();
 
   useFocusEffect(
     React.useCallback(() => {
@@ -42,15 +44,9 @@ export default function HomeScreen({ navigation }) {
     }
   }
 
-  async function handleLogout() {
-    const { error } = await supabase.auth.signOut();
-    if (error) Alert.alert('Error', error.message);
-    else navigation.reset({ index: 0, routes: [{ name: 'Welcome' }] });
-  }
-
   if (loading && !profile) {
     return (
-      <View style={styles.loaderContainer}>
+      <View style={[styles.loaderContainer, { backgroundColor: theme.background }]}>
         <ActivityIndicator size="large" color="#8b5cf6" />
       </View>
     );
@@ -63,26 +59,31 @@ export default function HomeScreen({ navigation }) {
   const isAdmin = profile?.is_admin || profile?.is_super_admin;
 
   return (
-    <SafeAreaView style={styles.container}>
+    <SafeAreaView style={[styles.container, { backgroundColor: theme.background }]}>
       <View style={styles.topBlueBorder} />
 
       <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
         {/* Top Nav */}
-        <View style={styles.topNav}>
-          <Text style={styles.appName}>Campus Bonding</Text>
+        <View style={[styles.topNav, { backgroundColor: theme.background }]}>
+          <Text style={styles.appName}>{t('appName')}</Text>
           <View style={styles.navActions}>
             <TouchableOpacity onPress={() => navigation.navigate('Requests')} style={styles.inboxBtn}>
-              <Text style={styles.inboxText}>Inbox 📥</Text>
+              <Text style={styles.inboxText}>{t('inbox')} 📥</Text>
             </TouchableOpacity>
-            <TouchableOpacity onPress={handleLogout} style={styles.logoutIconBtn}>
-              <Text style={styles.logoutIconText}>Logout</Text>
+
+            {/* নতুন ⚙️ Settings আইকন (Logout এখন Settings-এর ভেতরে) */}
+            <TouchableOpacity
+              onPress={() => navigation.navigate('Settings')}
+              style={styles.settingsBtn}
+            >
+              <Text style={styles.settingsIcon}>⚙️</Text>
             </TouchableOpacity>
           </View>
         </View>
 
         {/* Profile Card */}
         <TouchableOpacity 
-          style={styles.profileCard}
+          style={[styles.profileCard, { backgroundColor: theme.card, borderWidth: darkMode ? 1 : 0, borderColor: theme.border }]}
           activeOpacity={0.85}
           onPress={() => navigation.navigate('Profile')}
         >
@@ -95,7 +96,9 @@ export default function HomeScreen({ navigation }) {
           )}
           
           <View style={styles.userInfo}>
-            <Text style={styles.greeting} numberOfLines={1}>Hello, {displayName}! 👋</Text>
+            <Text style={[styles.greeting, { color: theme.text }]} numberOfLines={1}>
+              {t('hello')}, {displayName}! 👋
+            </Text>
             
             <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
               <View style={[styles.roleBadge, { backgroundColor: status.badgeBg, marginRight: 6 }]}>
@@ -116,100 +119,90 @@ export default function HomeScreen({ navigation }) {
             </View>
 
             {profile?.university?.name ? (
-              <Text style={styles.uniSubText} numberOfLines={1}>
+              <Text style={[styles.uniSubText, { color: theme.subText }]} numberOfLines={1}>
                 {profile.university.short_name || profile.university.name} • {profile.department || profile.faculty || ''}
               </Text>
             ) : null}
-            <Text style={styles.tapHint}>Tap to view profile & edit photo →</Text>
+            <Text style={styles.tapHint}>{t('tapProfile')}</Text>
           </View>
         </TouchableOpacity>
 
-        {/* Moderation Panel Button (Admins Only) */}
+        {/* Moderation Panel Button */}
         {isAdmin && (
           <TouchableOpacity
             style={styles.moderationBanner}
             onPress={() => navigation.navigate('ModerationDashboard')}
           >
-            <Text style={styles.moderationBannerTitle}>🛡️ Moderation Panel</Text>
-            <Text style={styles.moderationBannerSub}>
-              Approvals, Reports & Admin Tools →
-            </Text>
+            <Text style={styles.moderationBannerTitle}>🛡️ {t('moderation')}</Text>
+            <Text style={styles.moderationBannerSub}>{t('moderationSub')}</Text>
           </TouchableOpacity>
         )}
 
         {/* Anti-Ragging Safety Banner */}
         <View style={styles.safetyCard}>
-          <Text style={styles.safetyTitle}>🛡️ Zero Tolerance Against Ragging</Text>
-          <Text style={styles.safetyText}>
-            র‍্যাগিং একটি আইনত দণ্ডনীয় অপরাধ। কেউ হয়রানি করলে চ্যাট বা প্রোফাইল থেকে রিপোর্ট করুন।
-          </Text>
+          <Text style={styles.safetyTitle}>{t('safetyTitle')}</Text>
+          <Text style={styles.safetyText}>{t('safetyText')}</Text>
         </View>
 
-        <Text style={styles.sectionTitle}>What would you like to do?</Text>
+        <Text style={[styles.sectionTitle, { color: theme.text }]}>{t('whatTodo')}</Text>
 
         <View style={styles.gridContainer}>
-          {/* 1. Mentorship */}
           <TouchableOpacity
-            style={[styles.card, { backgroundColor: '#eff6ff' }]}
+            style={[styles.card, { backgroundColor: darkMode ? '#1e293b' : '#eff6ff' }]}
             onPress={() => navigation.navigate('MentorList')}
           >
             <Text style={styles.cardIcon}>🤝</Text>
-            <Text style={styles.cardTitle}>
-              {effectiveRole === 'senior' ? 'Find a Junior' : effectiveRole === 'teacher' ? 'Browse Students' : 'Find a Senior'}
+            <Text style={[styles.cardTitle, { color: theme.text }]}>
+              {effectiveRole === 'senior' ? t('findJunior') : effectiveRole === 'teacher' ? t('browseStudents') : t('findSenior')}
             </Text>
-            <Text style={styles.cardSubtitle}>
+            <Text style={[styles.cardSubtitle, { color: theme.subText }]}>
               {effectiveRole === 'senior' ? 'Mentor juniors' : effectiveRole === 'teacher' ? 'Connect with all' : 'Connect with seniors'}
             </Text>
           </TouchableOpacity>
 
-          {/* 2. Connections */}
           <TouchableOpacity
-            style={[styles.card, { backgroundColor: '#f3e8ff' }]}
+            style={[styles.card, { backgroundColor: darkMode ? '#1e293b' : '#f3e8ff' }]}
             onPress={() => navigation.navigate('Connections')}
           >
             <Text style={styles.cardIcon}>🧑‍🤝‍🧑</Text>
-            <Text style={styles.cardTitle}>My Connections</Text>
-            <Text style={styles.cardSubtitle}>View accepted buddies</Text>
+            <Text style={[styles.cardTitle, { color: theme.text }]}>{t('connections')}</Text>
+            <Text style={[styles.cardSubtitle, { color: theme.subText }]}>View accepted buddies</Text>
           </TouchableOpacity>
 
-          {/* 3. Resources */}
           <TouchableOpacity
-            style={[styles.card, { backgroundColor: '#f0fdf4' }]}
+            style={[styles.card, { backgroundColor: darkMode ? '#1e293b' : '#f0fdf4' }]}
             onPress={() => navigation.navigate('Resources')}
           >
             <Text style={styles.cardIcon}>📚</Text>
-            <Text style={styles.cardTitle}>Resources</Text>
-            <Text style={styles.cardSubtitle}>Notes & questions</Text>
+            <Text style={[styles.cardTitle, { color: theme.text }]}>{t('resources')}</Text>
+            <Text style={[styles.cardSubtitle, { color: theme.subText }]}>Notes & questions</Text>
           </TouchableOpacity>
 
-          {/* 4. Q&A Board */}
           <TouchableOpacity
-            style={[styles.card, { backgroundColor: '#fef2f2' }]}
+            style={[styles.card, { backgroundColor: darkMode ? '#1e293b' : '#fef2f2' }]}
             onPress={() => navigation.navigate('QABoard')}
           >
             <Text style={styles.cardIcon}>💬</Text>
-            <Text style={styles.cardTitle}>Q&A Board</Text>
-            <Text style={styles.cardSubtitle}>Ask the community</Text>
+            <Text style={[styles.cardTitle, { color: theme.text }]}>{t('qaBoard')}</Text>
+            <Text style={[styles.cardSubtitle, { color: theme.subText }]}>Ask the community</Text>
           </TouchableOpacity>
 
-          {/* 5. Events */}
           <TouchableOpacity
-            style={[styles.card, { backgroundColor: '#fffbeb' }]}
+            style={[styles.card, { backgroundColor: darkMode ? '#1e293b' : '#fffbeb' }]}
             onPress={() => navigation.navigate('Events')}
           >
             <Text style={styles.cardIcon}>📅</Text>
-            <Text style={styles.cardTitle}>Events</Text>
-            <Text style={styles.cardSubtitle}>Campus activities</Text>
+            <Text style={[styles.cardTitle, { color: theme.text }]}>{t('events')}</Text>
+            <Text style={[styles.cardSubtitle, { color: theme.subText }]}>Campus activities</Text>
           </TouchableOpacity>
 
-          {/* 6. Clubs & Societies (৬টি ফাইলের প্রবেশদ্বার) */}
           <TouchableOpacity
-            style={[styles.card, { backgroundColor: '#f0f9ff' }]}
+            style={[styles.card, { backgroundColor: darkMode ? '#1e293b' : '#f0f9ff' }]}
             onPress={() => navigation.navigate('Clubs')}
           >
             <Text style={styles.cardIcon}>🏛️</Text>
-            <Text style={styles.cardTitle}>Clubs & Societies</Text>
-            <Text style={styles.cardSubtitle}>Associations & membership</Text>
+            <Text style={[styles.cardTitle, { color: theme.text }]}>{t('clubs')}</Text>
+            <Text style={[styles.cardSubtitle, { color: theme.subText }]}>Associations & membership</Text>
           </TouchableOpacity>
         </View>
       </ScrollView>
@@ -218,7 +211,7 @@ export default function HomeScreen({ navigation }) {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#f8fafc' },
+  container: { flex: 1 },
   loaderContainer: { flex: 1, justifyContent: 'center', alignItems: 'center' },
   topBlueBorder: { height: 6, backgroundColor: '#3b82f6', width: '100%' },
   scrollContent: { paddingBottom: 30 },
@@ -227,9 +220,8 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'center',
     paddingHorizontal: 20,
-    paddingTop: 25,
-    paddingBottom: 15,
-    backgroundColor: '#f8fafc',
+    paddingTop: 20,
+    paddingBottom: 12,
   },
   appName: { fontSize: 20, fontWeight: '900', color: '#8b5cf6' },
   navActions: { flexDirection: 'row', alignItems: 'center' },
@@ -238,17 +230,24 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
     paddingHorizontal: 12,
     borderRadius: 15,
-    marginRight: 12,
+    marginRight: 10,
   },
   inboxText: { color: '#8b5cf6', fontSize: 12, fontWeight: 'bold' },
-  logoutIconBtn: { padding: 5 },
-  logoutIconText: { color: '#ef4444', fontSize: 14, fontWeight: 'bold' },
+  settingsBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: '#f1f5f9',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  settingsIcon: { fontSize: 18 },
+
   profileCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#ffffff',
     marginHorizontal: 20,
-    marginTop: 10,
+    marginTop: 8,
     padding: 20,
     borderRadius: 20,
     shadowColor: '#8b5cf6',
@@ -275,22 +274,10 @@ const styles = StyleSheet.create({
   },
   avatarText: { color: '#ffffff', fontSize: 26, fontWeight: 'bold' },
   userInfo: { justifyContent: 'center', flex: 1 },
-  greeting: {
-    fontSize: 20,
-    fontWeight: 'bold',
-    color: '#1e293b',
-    marginBottom: 6,
-    textTransform: 'capitalize',
-  },
-  roleBadge: {
-    alignSelf: 'flex-start',
-    paddingVertical: 4,
-    paddingHorizontal: 10,
-    borderRadius: 12,
-    marginBottom: 4,
-  },
+  greeting: { fontSize: 20, fontWeight: 'bold', marginBottom: 6, textTransform: 'capitalize' },
+  roleBadge: { alignSelf: 'flex-start', paddingVertical: 4, paddingHorizontal: 10, borderRadius: 12, marginBottom: 4 },
   roleText: { fontSize: 12, fontWeight: 'bold' },
-  uniSubText: { fontSize: 12, color: '#64748b', marginTop: 4 },
+  uniSubText: { fontSize: 12, marginTop: 4 },
   tapHint: { fontSize: 11, color: '#8b5cf6', marginTop: 6, fontWeight: '600' },
   moderationBanner: {
     backgroundColor: '#ede9fe',
@@ -314,20 +301,8 @@ const styles = StyleSheet.create({
   },
   safetyTitle: { fontSize: 14, fontWeight: 'bold', color: '#b91c1c', marginBottom: 4 },
   safetyText: { fontSize: 12, color: '#7f1d1d', lineHeight: 18 },
-  sectionTitle: {
-    fontSize: 18,
-    fontWeight: 'bold',
-    color: '#1e293b',
-    marginHorizontal: 20,
-    marginTop: 30,
-    marginBottom: 15,
-  },
-  gridContainer: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    justifyContent: 'space-between',
-    paddingHorizontal: 20,
-  },
+  sectionTitle: { fontSize: 18, fontWeight: 'bold', marginHorizontal: 20, marginTop: 30, marginBottom: 15 },
+  gridContainer: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', paddingHorizontal: 20 },
   card: {
     width: '48%',
     padding: 20,
@@ -340,6 +315,6 @@ const styles = StyleSheet.create({
     elevation: 3,
   },
   cardIcon: { fontSize: 32, marginBottom: 15 },
-  cardTitle: { fontSize: 16, fontWeight: 'bold', color: '#1e293b', marginBottom: 5 },
-  cardSubtitle: { fontSize: 12, color: '#64748b' },
+  cardTitle: { fontSize: 16, fontWeight: 'bold', marginBottom: 5 },
+  cardSubtitle: { fontSize: 12 },
 });

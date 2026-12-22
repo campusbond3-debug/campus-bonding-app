@@ -4,6 +4,7 @@ import { NavigationContainer, createNavigationContainerRef } from '@react-naviga
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import * as Linking from 'expo-linking';
 import { supabase } from './lib/supabase';
+import { SettingsProvider } from './lib/SettingsContext';
 
 import WelcomeScreen from './screens/WelcomeScreen';
 import LoginScreen from './screens/LoginScreen';
@@ -14,6 +15,7 @@ import RoleSelectionScreen from './screens/RoleSelectionScreen';
 import PendingApprovalScreen from './screens/PendingApprovalScreen';
 import HomeScreen from './screens/HomeScreen';
 import ProfileScreen from './screens/ProfileScreen';
+import SettingsScreen from './screens/SettingsScreen';
 import MentorListScreen from './screens/MentorListScreen';
 import RequestsScreen from './screens/RequestsScreen';
 import ConnectionsScreen from './screens/ConnectionsScreen';
@@ -25,15 +27,12 @@ import AskQuestionScreen from './screens/AskQuestionScreen';
 import QuestionDetailsScreen from './screens/QuestionDetailsScreen';
 import EventsScreen from './screens/EventsScreen';
 import CreateEventScreen from './screens/CreateEventScreen';
-
-// ৬টি নতুন ক্লাব ফাইল
 import ClubsScreen from './screens/ClubsScreen';
 import CreateClubScreen from './screens/CreateClubScreen';
 import ClubDetailsScreen from './screens/ClubDetailsScreen';
 import ApplyClubScreen from './screens/ApplyClubScreen';
 import ClubApplicationsReviewScreen from './screens/ClubApplicationsReviewScreen';
 import ManageClubCommitteeScreen from './screens/ManageClubCommitteeScreen';
-
 import ReportUserScreen from './screens/ReportUserScreen';
 import ModerationDashboardScreen from './screens/ModerationDashboardScreen';
 import PendingApprovalsScreen from './screens/PendingApprovalsScreen';
@@ -141,43 +140,43 @@ export default function App() {
   }
 
   return (
-    <NavigationContainer ref={navigationRef}>
-      <Stack.Navigator initialRouteName={initialRoute} screenOptions={{ headerShown: false }}>
-        <Stack.Screen name="Welcome" component={WelcomeScreen} />
-        <Stack.Screen name="Login" component={LoginScreen} />
-        <Stack.Screen name="SignUp" component={SignUpScreen} />
-        <Stack.Screen name="ForgotPassword" component={ForgotPasswordScreen} />
-        <Stack.Screen name="ResetPassword" component={ResetPasswordScreen} />
-        <Stack.Screen name="RoleSelection" component={RoleSelectionScreen} />
-        <Stack.Screen name="PendingApproval" component={PendingApprovalScreen} />
-        <Stack.Screen name="Home" component={HomeScreen} />
-        <Stack.Screen name="Profile" component={ProfileScreen} />
-        <Stack.Screen name="MentorList" component={MentorListScreen} />
-        <Stack.Screen name="Requests" component={RequestsScreen} />
-        <Stack.Screen name="Connections" component={ConnectionsScreen} />
-        <Stack.Screen name="Chat" component={ChatScreen} />
-        <Stack.Screen name="Resources" component={ResourcesScreen} />
-        <Stack.Screen name="UploadResource" component={UploadResourceScreen} />
-        <Stack.Screen name="QABoard" component={QABoardScreen} />
-        <Stack.Screen name="AskQuestion" component={AskQuestionScreen} />
-        <Stack.Screen name="QuestionDetails" component={QuestionDetailsScreen} />
-        <Stack.Screen name="Events" component={EventsScreen} />
-        <Stack.Screen name="CreateEvent" component={CreateEventScreen} />
-
-        {/* Clubs & Societies ৬টি স্ক্রিন */}
-        <Stack.Screen name="Clubs" component={ClubsScreen} />
-        <Stack.Screen name="CreateClub" component={CreateClubScreen} />
-        <Stack.Screen name="ClubDetails" component={ClubDetailsScreen} />
-        <Stack.Screen name="ApplyClub" component={ApplyClubScreen} />
-        <Stack.Screen name="ClubApplicationsReview" component={ClubApplicationsReviewScreen} />
-        <Stack.Screen name="ManageClubCommittee" component={ManageClubCommitteeScreen} />
-
-        <Stack.Screen name="ReportUser" component={ReportUserScreen} />
-        <Stack.Screen name="ModerationDashboard" component={ModerationDashboardScreen} />
-        <Stack.Screen name="PendingApprovals" component={PendingApprovalsScreen} />
-        <Stack.Screen name="AdminReports" component={AdminReportsScreen} />
-        <Stack.Screen name="AdminManagement" component={AdminManagementScreen} />
-      </Stack.Navigator>
-    </NavigationContainer>
+    <SettingsProvider>
+      <NavigationContainer ref={navigationRef}>
+        <Stack.Navigator initialRouteName={initialRoute} screenOptions={{ headerShown: false }}>
+          <Stack.Screen name="Welcome" component={WelcomeScreen} />
+          <Stack.Screen name="Login" component={LoginScreen} />
+          <Stack.Screen name="SignUp" component={SignUpScreen} />
+          <Stack.Screen name="ForgotPassword" component={ForgotPasswordScreen} />
+          <Stack.Screen name="ResetPassword" component={ResetPasswordScreen} />
+          <Stack.Screen name="RoleSelection" component={RoleSelectionScreen} />
+          <Stack.Screen name="PendingApproval" component={PendingApprovalScreen} />
+          <Stack.Screen name="Home" component={HomeScreen} />
+          <Stack.Screen name="Profile" component={ProfileScreen} />
+          <Stack.Screen name="Settings" component={SettingsScreen} />
+          <Stack.Screen name="MentorList" component={MentorListScreen} />
+          <Stack.Screen name="Requests" component={RequestsScreen} />
+          <Stack.Screen name="Connections" component={ConnectionsScreen} />
+          <Stack.Screen name="Chat" component={ChatScreen} />
+          <Stack.Screen name="Resources" component={ResourcesScreen} />
+          <Stack.Screen name="UploadResource" component={UploadResourceScreen} />
+          <Stack.Screen name="QABoard" component={QABoardScreen} />
+          <Stack.Screen name="AskQuestion" component={AskQuestionScreen} />
+          <Stack.Screen name="QuestionDetails" component={QuestionDetailsScreen} />
+          <Stack.Screen name="Events" component={EventsScreen} />
+          <Stack.Screen name="CreateEvent" component={CreateEventScreen} />
+          <Stack.Screen name="Clubs" component={ClubsScreen} />
+          <Stack.Screen name="CreateClub" component={CreateClubScreen} />
+          <Stack.Screen name="ClubDetails" component={ClubDetailsScreen} />
+          <Stack.Screen name="ApplyClub" component={ApplyClubScreen} />
+          <Stack.Screen name="ClubApplicationsReview" component={ClubApplicationsReviewScreen} />
+          <Stack.Screen name="ManageClubCommittee" component={ManageClubCommitteeScreen} />
+          <Stack.Screen name="ReportUser" component={ReportUserScreen} />
+          <Stack.Screen name="ModerationDashboard" component={ModerationDashboardScreen} />
+          <Stack.Screen name="PendingApprovals" component={PendingApprovalsScreen} />
+          <Stack.Screen name="AdminReports" component={AdminReportsScreen} />
+          <Stack.Screen name="AdminManagement" component={AdminManagementScreen} />
+        </Stack.Navigator>
+      </NavigationContainer>
+    </SettingsProvider>
   );
 }

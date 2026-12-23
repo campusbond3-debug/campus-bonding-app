@@ -1,11 +1,19 @@
 import React, { useState } from 'react';
 import { 
   StyleSheet, Text, View, SafeAreaView, TouchableOpacity, 
-  Alert, ActivityIndicator, Platform, ScrollView 
+  Alert, ActivityIndicator, Platform, ScrollView, Modal 
 } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import { supabase } from '../lib/supabase';
 import { calculateAcademicStatus } from '../lib/academicStatus';
+
+const ROLE_OPTIONS = [
+  { key: 'advisor', label: '👨‍🏫 Advisor' },
+  { key: 'president', label: '👑 President' },
+  { key: 'general_secretary', label: '📝 General Secretary' },
+  { key: 'committee', label: '🛡️ Committee Member' },
+  { key: 'member', label: '👤 General Member' },
+];
 
 export default function ClubDetailsScreen({ route, navigation }) {
   const { club } = route.params;
@@ -15,6 +23,10 @@ export default function ClubDetailsScreen({ route, navigation }) {
   const [myApplication, setMyApplication] = useState(null);
   const [canManage, setCanManage] = useState(false);
   const [canAssignRoles, setCanAssignRoles] = useState(false);
+  const [currentUserId, setCurrentUserId] = useState(null);
+  const [myProfile, setMyProfile] = useState(null);
+  const [roleModalVisible, setRoleModalVisible] = useState(false);
+  const [selectedMember, setSelectedMember] = useState(null);
 
   useFocusEffect(
     React.useCallback(() => {
@@ -27,16 +39,18 @@ export default function ClubDetailsScreen({ route, navigation }) {
       setLoading(true);
       const { data: { user } } = await supabase.auth.getUser();
       if (!user) return;
+      setCurrentUserId(user.id);
 
-      const { data: myProfile } = await supabase
+      const { data: profile } = await supabase
         .from('profiles')
         .select('is_admin, is_super_admin, moderator_university_id')
         .eq('id', user.id)
         .single();
+      setMyProfile(profile || null);
 
-      const isSuper = !!myProfile?.is_super_admin;
+      const isSuper = !!profile?.is_super_admin;
       const isMod = isSuper || (
-        myProfile?.is_admin && myProfile?.moderator_university_id === club.university_id
+        profile?.is_admin && profile?.moderator_university_id === club.university_id
       );
       const isCreator = club.created_by === user.id;
 
@@ -101,6 +115,35 @@ export default function ClubDetailsScreen({ route, navigation }) {
       }
     ]);
   }
+
+  async function changeMemberRole(memberId, newRole) {
+    setRoleModalVisible(false);
+    try {
+      const { error } = await supabase
+        .from('club_members')
+        .update({ role: newRole })
+        .eq('id', memberId);
+      if (error) throw error;
+      Alert.alert('Updated ✅', 'Role updated successfully.');
+      fetchDetails();
+    } catch (e) {
+      Alert.alert('Error', e.message);
+    }
+  }
+
+  const isSuper = !!myProfile?.is_super_admin;
+  const isModerator = !!myProfile?.is_admin && !isSuper;
+  const isCreator = club.created_by === currentUserId;
+  const myMember = members.find(m => m.user_id === currentUserId);
+  const myClubRole = (myMember?.role || '').toLowerCase();
+
+  const canAssignAllRoles = isSuper || isCreator || ['advisor','president'].includes(myClubRole);
+  const canAssignAdvisorPresident = isModerator || ['committee','general_secretary'].includes(myClubRole);
+  const canChangeRoles = canAssignAllRoles || canAssignAdvisorPresident;
+
+  const allowedRoleOptions = canAssignAllRoles
+    ? ROLE_OPTIONS
+    : ROLE_OPTIONS.filter(r => ['advisor','president'].includes(r.key));
 
   const committeeMembers = members.filter(m =>
     ['advisor','president','general_secretary','committee'].includes((m.role || '').toLowerCase())
@@ -207,13 +250,44 @@ export default function ClubDetailsScreen({ route, navigation }) {
           committeeMembers.map(m => {
             const u = m.user || {};
             const displayName = u.full_name || u.username || 'User';
+            const role = (m.role || '').toLowerCase();
+            const isSelf = m.user_id === currentUserId;
+            const canMakeCommittee = canAssignAllRoles && ['advisor','president'].includes(role) && !isSelf;
+
             return (
               <View key={m.id} style={styles.memberCard}>
                 <View style={{ flex: 1 }}>
-                  <Text style={styles.memberName}>{displayName}</Text>
+                  <Text style={styles.memberName}>{displayName}{isSelf ? ' (You)' : ''}</Text>
                   <Text style={styles.roleTag}>{roleLabel(m.role)}</Text>
                   {u.faculty ? <Text style={styles.memberMeta}>📚 {u.faculty}</Text> : null}
                 </View>
+                {!isSelf && canChangeRoles && (
+                  <View style={{ alignItems: 'flex-end' }}>
+                    {canMakeCommittee && (
+                      <TouchableOpacity
+                        style={styles.makeCommitteeBtn}
+                        onPress={() => {
+                          Alert.alert(
+                            'Make Committee Member',
+                            `Change ${displayName}'s role to Committee Member?`,
+                            [
+                              { text: 'Cancel', style: 'cancel' },
+                              { text: 'Confirm', onPress: () => changeMemberRole(m.id, 'committee') }
+                            ]
+                          );
+                        }}
+                      >
+                        <Text style={styles.makeCommitteeText}>🛡️ Make Committee</Text>
+                      </TouchableOpacity>
+                    )}
+                    <TouchableOpacity
+                      style={styles.changeRoleBtn}
+                      onPress={() => { setSelectedMember(m); setRoleModalVisible(true); }}
+                    >
+                      <Text style={styles.changeRoleText}>✏️ Change Role</Text>
+                    </TouchableOpacity>
+                  </View>
+                )}
               </View>
             );
           })
@@ -227,10 +301,12 @@ export default function ClubDetailsScreen({ route, navigation }) {
             const u = m.user || {};
             const displayName = u.full_name || u.username || 'User';
             const badge = calculateAcademicStatus(u);
+            const isSelf = m.user_id === currentUserId;
+
             return (
               <View key={m.id} style={styles.memberCard}>
                 <View style={{ flex: 1 }}>
-                  <Text style={styles.memberName}>{displayName}</Text>
+                  <Text style={styles.memberName}>{displayName}{isSelf ? ' (You)' : ''}</Text>
                   <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 4 }}>
                     <View style={[styles.badgeInline, { backgroundColor: badge.badgeBg }]}>
                       <Text style={[styles.badgeInlineText, { color: badge.badgeColor }]}>
@@ -240,11 +316,60 @@ export default function ClubDetailsScreen({ route, navigation }) {
                     {u.faculty ? <Text style={styles.memberMeta}>  📚 {u.faculty}</Text> : null}
                   </View>
                 </View>
+                {!isSelf && canAssignAllRoles && (
+                  <TouchableOpacity
+                    style={styles.changeRoleBtn}
+                    onPress={() => { setSelectedMember(m); setRoleModalVisible(true); }}
+                  >
+                    <Text style={styles.changeRoleText}>✏️ Change Role</Text>
+                  </TouchableOpacity>
+                )}
               </View>
             );
           })
         )}
       </ScrollView>
+
+      {/* Role Change Modal */}
+      <Modal
+        visible={roleModalVisible}
+        animationType="slide"
+        transparent
+        onRequestClose={() => setRoleModalVisible(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalBox}>
+            <Text style={styles.modalTitle}>Assign Role</Text>
+            <Text style={styles.modalSubtitle}>
+              {selectedMember?.user?.full_name || selectedMember?.user?.username}
+            </Text>
+
+            {allowedRoleOptions.map((r) => (
+              <TouchableOpacity
+                key={r.key}
+                style={[
+                  styles.roleOption,
+                  selectedMember?.role === r.key && styles.roleOptionActive,
+                ]}
+                onPress={() => changeMemberRole(selectedMember.id, r.key)}
+              >
+                <Text
+                  style={[
+                    styles.roleOptionText,
+                    selectedMember?.role === r.key && styles.roleOptionTextActive,
+                  ]}
+                >
+                  {r.label}
+                </Text>
+              </TouchableOpacity>
+            ))}
+
+            <TouchableOpacity style={styles.cancelBtn} onPress={() => setRoleModalVisible(false)}>
+              <Text style={styles.cancelBtnText}>Cancel</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -286,5 +411,20 @@ const styles = StyleSheet.create({
   memberMeta: { fontSize: 11, color: '#64748b', marginTop: 2 },
   badgeInline: { paddingVertical: 2, paddingHorizontal: 8, borderRadius: 10 },
   badgeInlineText: { fontSize: 10, fontWeight: 'bold' },
+  makeCommitteeBtn: { backgroundColor: '#ede9fe', paddingHorizontal: 8, paddingVertical: 5, borderRadius: 8, marginBottom: 5 },
+  makeCommitteeText: { fontSize: 11, fontWeight: 'bold', color: '#6d28d9' },
+  changeRoleBtn: { backgroundColor: '#f1f5f9', paddingHorizontal: 8, paddingVertical: 5, borderRadius: 8 },
+  changeRoleText: { fontSize: 11, fontWeight: 'bold', color: '#475569' },
   emptyText: { fontSize: 13, color: '#94a3b8', textAlign: 'center', marginTop: 8, marginBottom: 12 },
+
+  modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'center', alignItems: 'center' },
+  modalBox: { width: '88%', backgroundColor: '#fff', borderRadius: 15, padding: 20 },
+  modalTitle: { fontSize: 18, fontWeight: 'bold', color: '#1e293b', marginBottom: 4 },
+  modalSubtitle: { fontSize: 13, color: '#64748b', marginBottom: 12 },
+  roleOption: { padding: 12, borderRadius: 10, backgroundColor: '#f1f5f9', marginBottom: 8 },
+  roleOptionActive: { backgroundColor: '#8b5cf6' },
+  roleOptionText: { fontSize: 14, fontWeight: 'bold', color: '#334155' },
+  roleOptionTextActive: { color: '#fff' },
+  cancelBtn: { marginTop: 12, alignItems: 'center', paddingVertical: 10 },
+  cancelBtnText: { color: '#64748b', fontWeight: 'bold' },
 });

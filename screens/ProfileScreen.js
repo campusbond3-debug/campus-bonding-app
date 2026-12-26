@@ -1,7 +1,7 @@
-import React, { useState } from 'react';
+import React, { useState, useCallback } from 'react';
 import { 
   StyleSheet, Text, View, SafeAreaView, TouchableOpacity, 
-  Alert, ActivityIndicator, Platform, ScrollView, Image 
+  Alert, ActivityIndicator, Platform, ScrollView, Image, Modal 
 } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { decode } from 'base64-arraybuffer';
@@ -10,6 +10,7 @@ import { supabase } from '../lib/supabase';
 import { calculateAcademicStatus } from '../lib/academicStatus';
 import { getLevelInfo, getUserBadges } from '../lib/gamification';
 import { useSettings } from '../lib/SettingsContext';
+import { INTERESTS } from '../lib/interests';
 
 export default function ProfileScreen({ navigation }) {
   const { theme, darkMode } = useSettings();
@@ -18,11 +19,11 @@ export default function ProfileScreen({ navigation }) {
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const [uploadingCover, setUploadingCover] = useState(false);
 
-  useFocusEffect(
-    React.useCallback(() => {
-      fetchProfile();
-    }, [])
-  );
+  const [interestsModalVisible, setInterestsModalVisible] = useState(false);
+  const [selectedInterests, setSelectedInterests] = useState([]);
+  const [savingInterests, setSavingInterests] = useState(false);
+
+  useFocusEffect(useCallback(() => { fetchProfile(); }, []));
 
   async function fetchProfile() {
     try {
@@ -32,10 +33,7 @@ export default function ProfileScreen({ navigation }) {
 
       const { data, error } = await supabase
         .from('profiles')
-        .select(`
-          *,
-          university:university_id (name, short_name)
-        `)
+        .select(`*, university:university_id (name, short_name)`)
         .eq('id', user.id)
         .single();
 
@@ -63,7 +61,6 @@ export default function ProfileScreen({ navigation }) {
     });
 
     if (pickerResult.canceled) return;
-
     const base64File = pickerResult.assets[0].base64;
     if (!base64File) return;
 
@@ -80,9 +77,7 @@ export default function ProfileScreen({ navigation }) {
 
       if (uploadError) throw uploadError;
 
-      const { data: { publicUrl } } = supabase.storage
-        .from('avatars')
-        .getPublicUrl(fileName);
+      const { data: { publicUrl } } = supabase.storage.from('avatars').getPublicUrl(fileName);
 
       const column = type === 'avatar' ? 'avatar_url' : 'cover_url';
       const { error: dbError } = await supabase
@@ -102,6 +97,42 @@ export default function ProfileScreen({ navigation }) {
     }
   }
 
+  function openInterestsModal() {
+    setSelectedInterests(profile?.interests || []);
+    setInterestsModalVisible(true);
+  }
+
+  function toggleInterest(interest) {
+    if (selectedInterests.includes(interest)) {
+      setSelectedInterests(selectedInterests.filter((i) => i !== interest));
+    } else {
+      if (selectedInterests.length >= 8) {
+        Alert.alert('Limit Reached', 'You can select up to 8 interests.');
+        return;
+      }
+      setSelectedInterests([...selectedInterests, interest]);
+    }
+  }
+
+  async function saveInterests() {
+    setSavingInterests(true);
+    try {
+      const { data: { user } } = await supabase.auth.getUser();
+      const { error } = await supabase
+        .from('profiles')
+        .update({ interests: selectedInterests })
+        .eq('id', user.id);
+      if (error) throw error;
+      setProfile({ ...profile, interests: selectedInterests });
+      setInterestsModalVisible(false);
+      Alert.alert('Saved ✅', 'Your interests have been updated.');
+    } catch (e) {
+      Alert.alert('Error', e.message);
+    } finally {
+      setSavingInterests(false);
+    }
+  }
+
   if (loading) {
     return (
       <View style={[styles.loaderContainer, { backgroundColor: theme.background }]}>
@@ -113,7 +144,6 @@ export default function ProfileScreen({ navigation }) {
   const status = calculateAcademicStatus(profile);
   const levelInfo = getLevelInfo(profile?.points);
   const earnedBadges = getUserBadges(profile);
-
   const displayName = profile?.full_name || profile?.username || 'User';
   const firstLetter = displayName.charAt(0).toUpperCase();
   const uniName = profile?.university?.name || 'N/A';
@@ -131,7 +161,6 @@ export default function ProfileScreen({ navigation }) {
       </View>
 
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 40 }}>
-        {/* Cover Photo */}
         <View style={styles.coverContainer}>
           {profile?.cover_url ? (
             <Image source={{ uri: profile.cover_url }} style={styles.coverImage} resizeMode="cover" />
@@ -140,8 +169,8 @@ export default function ProfileScreen({ navigation }) {
               <Text style={styles.coverPlaceholderText}>Campus Bonding</Text>
             </View>
           )}
-          <TouchableOpacity 
-            style={styles.editCoverBtn} 
+          <TouchableOpacity
+            style={styles.editCoverBtn}
             onPress={() => pickAndUploadImage('cover')}
             disabled={uploadingCover}
           >
@@ -149,7 +178,6 @@ export default function ProfileScreen({ navigation }) {
           </TouchableOpacity>
         </View>
 
-        {/* Avatar & Badges */}
         <View style={styles.avatarSection}>
           <View style={styles.avatarWrapper}>
             {profile?.avatar_url ? (
@@ -159,8 +187,8 @@ export default function ProfileScreen({ navigation }) {
                 <Text style={styles.avatarPlaceholderText}>{firstLetter}</Text>
               </View>
             )}
-            <TouchableOpacity 
-              style={styles.editAvatarBtn} 
+            <TouchableOpacity
+              style={styles.editAvatarBtn}
               onPress={() => pickAndUploadImage('avatar')}
               disabled={uploadingAvatar}
             >
@@ -171,7 +199,6 @@ export default function ProfileScreen({ navigation }) {
           <Text style={[styles.name, { color: theme.text }]}>{displayName}</Text>
           <Text style={[styles.username, { color: theme.subText }]}>@{profile?.username || 'user'}</Text>
 
-          {/* Role & Admin Tags */}
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', marginTop: 8 }}>
             {profile?.is_super_admin && (
               <View style={[styles.roleBadge, { backgroundColor: '#ede9fe', marginRight: 6 }]}>
@@ -188,21 +215,42 @@ export default function ProfileScreen({ navigation }) {
             </View>
           </View>
 
-          {/* Points Banner */}
           <View style={styles.pointsBanner}>
             <Text style={styles.pointsBig}>🏆 {profile?.points || 0} Points</Text>
             <Text style={styles.pointsLevel}>{levelInfo.title}</Text>
           </View>
 
-          {/* Earned Badges */}
           {earnedBadges.length > 0 && (
             <View style={styles.badgesWrap}>
-              {earnedBadges.map(b => (
+              {earnedBadges.map((b) => (
                 <View key={b.key} style={[styles.earnedBadge, { backgroundColor: b.bg }]}>
                   <Text style={[styles.earnedBadgeText, { color: b.color }]}>{b.label}</Text>
                 </View>
               ))}
             </View>
+          )}
+        </View>
+
+        {/* Interests Section */}
+        <View style={[styles.interestsBox, { backgroundColor: theme.card, borderColor: theme.border }]}>
+          <View style={styles.interestsHeader}>
+            <Text style={[styles.interestsTitle, { color: theme.text }]}>💡 Interests</Text>
+            <TouchableOpacity onPress={openInterestsModal}>
+              <Text style={styles.editInterestsText}>✏️ Edit</Text>
+            </TouchableOpacity>
+          </View>
+          {profile?.interests && profile.interests.length > 0 ? (
+            <View style={styles.interestsWrap}>
+              {profile.interests.map((i) => (
+                <View key={i} style={styles.interestChip}>
+                  <Text style={styles.interestChipText}>{i}</Text>
+                </View>
+              ))}
+            </View>
+          ) : (
+            <Text style={[styles.interestsEmpty, { color: theme.subText }]}>
+              Add your interests to get smart mentor matches.
+            </Text>
           )}
         </View>
 
@@ -232,6 +280,54 @@ export default function ProfileScreen({ navigation }) {
           )}
         </View>
       </ScrollView>
+
+      {/* Interests Modal */}
+      <Modal visible={interestsModalVisible} animationType="slide" transparent onRequestClose={() => setInterestsModalVisible(false)}>
+        <View style={styles.modalOverlay}>
+          <View style={[styles.modalBox, { backgroundColor: theme.card }]}>
+            <Text style={[styles.modalTitle, { color: theme.text }]}>Select Your Interests</Text>
+            <Text style={[styles.modalSub, { color: theme.subText }]}>
+              Pick up to 8. These help match you with compatible mentors.
+            </Text>
+
+            <ScrollView style={{ maxHeight: 380, marginTop: 10 }}>
+              <View style={styles.interestsGrid}>
+                {INTERESTS.map((int) => {
+                  const isSelected = selectedInterests.includes(int);
+                  return (
+                    <TouchableOpacity
+                      key={int}
+                      style={[styles.interestOption, isSelected && styles.interestOptionActive]}
+                      onPress={() => toggleInterest(int)}
+                    >
+                      <Text style={[styles.interestOptionText, isSelected && { color: '#fff' }]}>
+                        {int}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+            </ScrollView>
+
+            <View style={styles.modalActions}>
+              <TouchableOpacity
+                style={styles.cancelBtn}
+                onPress={() => setInterestsModalVisible(false)}
+                disabled={savingInterests}
+              >
+                <Text style={styles.cancelBtnText}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.saveBtn}
+                onPress={saveInterests}
+                disabled={savingInterests}
+              >
+                {savingInterests ? <ActivityIndicator color="#fff" /> : <Text style={styles.saveBtnText}>Save ({selectedInterests.length}/8)</Text>}
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -239,9 +335,9 @@ export default function ProfileScreen({ navigation }) {
 const styles = StyleSheet.create({
   container: { flex: 1 },
   loaderContainer: { flex: 1, justifyContent: 'center', alignItems: 'center' },
-  header: { 
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', 
-    padding: 15, borderBottomWidth: 1, paddingTop: Platform.OS === 'android' ? 40 : 15 
+  header: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
+    padding: 15, borderBottomWidth: 1, paddingTop: Platform.OS === 'android' ? 40 : 15,
   },
   backBtn: { padding: 5 },
   backBtnText: { fontSize: 16, color: '#8b5cf6', fontWeight: 'bold' },
@@ -251,38 +347,31 @@ const styles = StyleSheet.create({
   coverImage: { width: '100%', height: '100%' },
   coverPlaceholder: { flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: '#8b5cf6' },
   coverPlaceholderText: { color: '#ffffff', fontSize: 22, fontWeight: 'bold', opacity: 0.8 },
-  editCoverBtn: { 
-    position: 'absolute', bottom: 10, right: 10, backgroundColor: 'rgba(0,0,0,0.6)', 
-    paddingHorizontal: 12, paddingVertical: 6, borderRadius: 15 
+  editCoverBtn: {
+    position: 'absolute', bottom: 10, right: 10, backgroundColor: 'rgba(0,0,0,0.6)',
+    paddingHorizontal: 12, paddingVertical: 6, borderRadius: 15,
   },
   editCoverText: { color: '#ffffff', fontSize: 12, fontWeight: 'bold' },
 
   avatarSection: { alignItems: 'center', marginTop: -45 },
   avatarWrapper: { position: 'relative' },
-  avatarImage: { 
-    width: 100, height: 100, borderRadius: 50, 
-    borderWidth: 3, borderColor: '#ffffff', backgroundColor: '#8b5cf6' 
-  },
-  avatarPlaceholder: { 
-    width: 100, height: 100, borderRadius: 50, backgroundColor: '#8b5cf6', 
-    justifyContent: 'center', alignItems: 'center', borderWidth: 3, borderColor: '#ffffff' 
+  avatarImage: { width: 100, height: 100, borderRadius: 50, borderWidth: 3, borderColor: '#ffffff', backgroundColor: '#8b5cf6' },
+  avatarPlaceholder: {
+    width: 100, height: 100, borderRadius: 50, backgroundColor: '#8b5cf6',
+    justifyContent: 'center', alignItems: 'center', borderWidth: 3, borderColor: '#ffffff',
   },
   avatarPlaceholderText: { color: '#ffffff', fontSize: 40, fontWeight: 'bold' },
-  editAvatarBtn: { 
-    position: 'absolute', bottom: 0, right: 0, backgroundColor: '#8b5cf6', 
-    width: 32, height: 32, borderRadius: 16, justifyContent: 'center', 
-    alignItems: 'center', borderWidth: 2, borderColor: '#ffffff' 
+  editAvatarBtn: {
+    position: 'absolute', bottom: 0, right: 0, backgroundColor: '#8b5cf6',
+    width: 32, height: 32, borderRadius: 16, justifyContent: 'center',
+    alignItems: 'center', borderWidth: 2, borderColor: '#ffffff',
   },
   name: { fontSize: 22, fontWeight: 'bold', marginTop: 10, textTransform: 'capitalize' },
   username: { fontSize: 14, marginTop: 2 },
-
   roleBadge: { paddingVertical: 4, paddingHorizontal: 12, borderRadius: 12 },
   roleBadgeText: { fontSize: 12, fontWeight: 'bold' },
 
-  pointsBanner: {
-    marginTop: 15, backgroundColor: '#ede9fe', paddingHorizontal: 20, paddingVertical: 10,
-    borderRadius: 14, alignItems: 'center',
-  },
+  pointsBanner: { marginTop: 15, backgroundColor: '#ede9fe', paddingHorizontal: 20, paddingVertical: 10, borderRadius: 14, alignItems: 'center' },
   pointsBig: { fontSize: 16, fontWeight: 'bold', color: '#5b21b6' },
   pointsLevel: { fontSize: 13, color: '#6d28d9', marginTop: 2, fontWeight: '600' },
 
@@ -290,9 +379,35 @@ const styles = StyleSheet.create({
   earnedBadge: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: 12, margin: 4 },
   earnedBadgeText: { fontSize: 11, fontWeight: 'bold' },
 
-  infoCard: { 
-    marginHorizontal: 20, marginTop: 20, padding: 20, borderRadius: 15, borderWidth: 1 
+  interestsBox: {
+    marginHorizontal: 20, marginTop: 20, padding: 15, borderRadius: 15, borderWidth: 1,
   },
+  interestsHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 },
+  interestsTitle: { fontSize: 15, fontWeight: 'bold' },
+  editInterestsText: { color: '#8b5cf6', fontWeight: 'bold', fontSize: 13 },
+  interestsWrap: { flexDirection: 'row', flexWrap: 'wrap' },
+  interestChip: { backgroundColor: '#ede9fe', paddingHorizontal: 10, paddingVertical: 5, borderRadius: 12, margin: 3 },
+  interestChipText: { fontSize: 11, color: '#6d28d9', fontWeight: 'bold' },
+  interestsEmpty: { fontSize: 13, fontStyle: 'italic' },
+
+  infoCard: { marginHorizontal: 20, marginTop: 20, padding: 20, borderRadius: 15, borderWidth: 1 },
   infoLabel: { fontSize: 12, marginTop: 12 },
   infoValue: { fontSize: 15, fontWeight: 'bold', marginTop: 2 },
+
+  modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'center', alignItems: 'center' },
+  modalBox: { width: '92%', borderRadius: 15, padding: 20, maxHeight: '85%' },
+  modalTitle: { fontSize: 18, fontWeight: 'bold', marginBottom: 4 },
+  modalSub: { fontSize: 12, marginBottom: 8 },
+  interestsGrid: { flexDirection: 'row', flexWrap: 'wrap' },
+  interestOption: {
+    paddingHorizontal: 12, paddingVertical: 8, borderRadius: 18,
+    backgroundColor: '#f1f5f9', margin: 4,
+  },
+  interestOptionActive: { backgroundColor: '#8b5cf6' },
+  interestOptionText: { fontSize: 12, fontWeight: 'bold', color: '#475569' },
+  modalActions: { flexDirection: 'row', justifyContent: 'flex-end', marginTop: 12 },
+  cancelBtn: { paddingVertical: 10, paddingHorizontal: 20, marginRight: 8 },
+  cancelBtnText: { color: '#64748b', fontWeight: 'bold' },
+  saveBtn: { backgroundColor: '#8b5cf6', paddingVertical: 10, paddingHorizontal: 20, borderRadius: 10 },
+  saveBtnText: { color: '#fff', fontWeight: 'bold' },
 });

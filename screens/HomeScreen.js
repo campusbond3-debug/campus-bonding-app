@@ -208,6 +208,15 @@ export default function HomeScreen({ navigation }) {
             <Text style={[styles.cardTitle, { color: theme.text }]}>{t('clubs')}</Text>
             <Text style={[styles.cardSubtitle, { color: theme.subText }]}>Associations & membership</Text>
           </TouchableOpacity>
+
+          <TouchableOpacity
+            style={[styles.card, { backgroundColor: darkMode ? '#1e293b' : '#ede9fe' }]}
+            onPress={() => navigation.navigate('Quiz')}
+          >
+            <Text style={styles.cardIcon}>🧠</Text>
+            <Text style={[styles.cardTitle, { color: theme.text }]}>Weekly Quiz</Text>
+            <Text style={[styles.cardSubtitle, { color: theme.subText }]}>Test your knowledge</Text>
+          </TouchableOpacity>
         </View>
       </ScrollView>
     </SafeAreaView>

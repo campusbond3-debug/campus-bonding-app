@@ -40,6 +40,11 @@ import PendingApprovalsScreen from './screens/PendingApprovalsScreen';
 import AdminReportsScreen from './screens/AdminReportsScreen';
 import AdminManagementScreen from './screens/AdminManagementScreen';
 import AdminAnalyticsScreen from './screens/AdminAnalyticsScreen';
+import QuizScreen from './screens/QuizScreen';
+import QuizPlayScreen from './screens/QuizPlayScreen';
+import QuizResultsScreen from './screens/QuizResultsScreen';
+import QuizWinnersScreen from './screens/QuizWinnersScreen';
+import ManageQuizScreen from './screens/ManageQuizScreen';
 
 const Stack = createNativeStackNavigator();
 export const navigationRef = createNavigationContainerRef();
@@ -63,11 +68,8 @@ export default function App() {
     if (url.includes('reset-password') || url.includes('type=recovery')) {
       const created = await createSessionFromUrl(url);
       if (created) {
-        if (navigationRef.isReady()) {
-          navigationRef.navigate('ResetPassword');
-        } else {
-          setInitialRoute('ResetPassword');
-        }
+        if (navigationRef.isReady()) navigationRef.navigate('ResetPassword');
+        else setInitialRoute('ResetPassword');
       }
     }
   }
@@ -80,7 +82,6 @@ export default function App() {
         const { error } = await supabase.auth.exchangeCodeForSession(code);
         if (!error) return true;
       }
-
       const hash = parsed.hash?.substring(1);
       if (hash) {
         const params = new URLSearchParams(hash);
@@ -101,11 +102,7 @@ export default function App() {
   async function checkSessionAndRoute() {
     try {
       const { data: { session }, error: sessionError } = await supabase.auth.getSession();
-
-      if (sessionError || !session) {
-        setInitialRoute('Welcome');
-        return;
-      }
+      if (sessionError || !session) { setInitialRoute('Welcome'); return; }
 
       const { data: profile, error: profileError } = await supabase
         .from('profiles')
@@ -113,10 +110,7 @@ export default function App() {
         .eq('id', session.user.id)
         .maybeSingle();
 
-      if (profileError) {
-        setInitialRoute('Welcome');
-        return;
-      }
+      if (profileError) { setInitialRoute('Welcome'); return; }
 
       if (profile?.is_suspended) {
         await supabase.auth.signOut();
@@ -179,6 +173,11 @@ export default function App() {
           <Stack.Screen name="AdminReports" component={AdminReportsScreen} />
           <Stack.Screen name="AdminManagement" component={AdminManagementScreen} />
           <Stack.Screen name="AdminAnalytics" component={AdminAnalyticsScreen} />
+          <Stack.Screen name="Quiz" component={QuizScreen} />
+          <Stack.Screen name="QuizPlay" component={QuizPlayScreen} />
+          <Stack.Screen name="QuizResults" component={QuizResultsScreen} />
+          <Stack.Screen name="QuizWinners" component={QuizWinnersScreen} />
+          <Stack.Screen name="ManageQuiz" component={ManageQuizScreen} />
         </Stack.Navigator>
       </NavigationContainer>
     </SettingsProvider>

@@ -151,6 +151,7 @@ export default function HomeScreen({ navigation }) {
         <Text style={[styles.sectionTitle, { color: theme.text }]}>{t('whatTodo')}</Text>
 
         <View style={styles.gridContainer}>
+          {/* 1. Mentorship */}
           <TouchableOpacity
             style={[styles.card, { backgroundColor: darkMode ? '#1e293b' : '#eff6ff' }]}
             onPress={() => navigation.navigate('MentorList')}
@@ -164,6 +165,7 @@ export default function HomeScreen({ navigation }) {
             </Text>
           </TouchableOpacity>
 
+          {/* 2. Connections */}
           <TouchableOpacity
             style={[styles.card, { backgroundColor: darkMode ? '#1e293b' : '#f3e8ff' }]}
             onPress={() => navigation.navigate('Connections')}
@@ -173,6 +175,7 @@ export default function HomeScreen({ navigation }) {
             <Text style={[styles.cardSubtitle, { color: theme.subText }]}>View accepted buddies</Text>
           </TouchableOpacity>
 
+          {/* 3. Resources */}
           <TouchableOpacity
             style={[styles.card, { backgroundColor: darkMode ? '#1e293b' : '#f0fdf4' }]}
             onPress={() => navigation.navigate('Resources')}
@@ -182,6 +185,7 @@ export default function HomeScreen({ navigation }) {
             <Text style={[styles.cardSubtitle, { color: theme.subText }]}>Notes & questions</Text>
           </TouchableOpacity>
 
+          {/* 4. Q&A Board */}
           <TouchableOpacity
             style={[styles.card, { backgroundColor: darkMode ? '#1e293b' : '#fef2f2' }]}
             onPress={() => navigation.navigate('QABoard')}
@@ -191,6 +195,7 @@ export default function HomeScreen({ navigation }) {
             <Text style={[styles.cardSubtitle, { color: theme.subText }]}>Ask the community</Text>
           </TouchableOpacity>
 
+          {/* 5. Events */}
           <TouchableOpacity
             style={[styles.card, { backgroundColor: darkMode ? '#1e293b' : '#fffbeb' }]}
             onPress={() => navigation.navigate('Events')}
@@ -200,6 +205,7 @@ export default function HomeScreen({ navigation }) {
             <Text style={[styles.cardSubtitle, { color: theme.subText }]}>Campus activities</Text>
           </TouchableOpacity>
 
+          {/* 6. Clubs & Societies */}
           <TouchableOpacity
             style={[styles.card, { backgroundColor: darkMode ? '#1e293b' : '#f0f9ff' }]}
             onPress={() => navigation.navigate('Clubs')}
@@ -209,6 +215,7 @@ export default function HomeScreen({ navigation }) {
             <Text style={[styles.cardSubtitle, { color: theme.subText }]}>Associations & membership</Text>
           </TouchableOpacity>
 
+          {/* 7. Weekly Quiz */}
           <TouchableOpacity
             style={[styles.card, { backgroundColor: darkMode ? '#1e293b' : '#ede9fe' }]}
             onPress={() => navigation.navigate('Quiz')}
@@ -216,6 +223,16 @@ export default function HomeScreen({ navigation }) {
             <Text style={styles.cardIcon}>🧠</Text>
             <Text style={[styles.cardTitle, { color: theme.text }]}>Weekly Quiz</Text>
             <Text style={[styles.cardSubtitle, { color: theme.subText }]}>Test your knowledge</Text>
+          </TouchableOpacity>
+
+          {/* 8. Study Rooms */}
+          <TouchableOpacity
+            style={[styles.card, { backgroundColor: darkMode ? '#1e293b' : '#ecfeff' }]}
+            onPress={() => navigation.navigate('StudyRooms')}
+          >
+            <Text style={styles.cardIcon}>📚</Text>
+            <Text style={[styles.cardTitle, { color: theme.text }]}>Study Rooms</Text>
+            <Text style={[styles.cardSubtitle, { color: theme.subText }]}>Join group study chats</Text>
           </TouchableOpacity>
         </View>
       </ScrollView>

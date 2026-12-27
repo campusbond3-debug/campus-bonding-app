@@ -45,6 +45,10 @@ import QuizPlayScreen from './screens/QuizPlayScreen';
 import QuizResultsScreen from './screens/QuizResultsScreen';
 import QuizWinnersScreen from './screens/QuizWinnersScreen';
 import ManageQuizScreen from './screens/ManageQuizScreen';
+import StudyRoomsScreen from './screens/StudyRoomsScreen';
+import CreateStudyRoomScreen from './screens/CreateStudyRoomScreen';
+import StudyRoomChatScreen from './screens/StudyRoomChatScreen';
+import StudyRoomMembersScreen from './screens/StudyRoomMembersScreen';
 
 const Stack = createNativeStackNavigator();
 export const navigationRef = createNavigationContainerRef();
@@ -102,7 +106,10 @@ export default function App() {
   async function checkSessionAndRoute() {
     try {
       const { data: { session }, error: sessionError } = await supabase.auth.getSession();
-      if (sessionError || !session) { setInitialRoute('Welcome'); return; }
+      if (sessionError || !session) {
+        setInitialRoute('Welcome');
+        return;
+      }
 
       const { data: profile, error: profileError } = await supabase
         .from('profiles')
@@ -110,7 +117,10 @@ export default function App() {
         .eq('id', session.user.id)
         .maybeSingle();
 
-      if (profileError) { setInitialRoute('Welcome'); return; }
+      if (profileError) {
+        setInitialRoute('Welcome');
+        return;
+      }
 
       if (profile?.is_suspended) {
         await supabase.auth.signOut();
@@ -178,6 +188,10 @@ export default function App() {
           <Stack.Screen name="QuizResults" component={QuizResultsScreen} />
           <Stack.Screen name="QuizWinners" component={QuizWinnersScreen} />
           <Stack.Screen name="ManageQuiz" component={ManageQuizScreen} />
+          <Stack.Screen name="StudyRooms" component={StudyRoomsScreen} />
+          <Stack.Screen name="CreateStudyRoom" component={CreateStudyRoomScreen} />
+          <Stack.Screen name="StudyRoomChat" component={StudyRoomChatScreen} />
+          <Stack.Screen name="StudyRoomMembers" component={StudyRoomMembersScreen} />
         </Stack.Navigator>
       </NavigationContainer>
     </SettingsProvider>

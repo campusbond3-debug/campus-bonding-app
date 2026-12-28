@@ -49,6 +49,7 @@ import StudyRoomsScreen from './screens/StudyRoomsScreen';
 import CreateStudyRoomScreen from './screens/CreateStudyRoomScreen';
 import StudyRoomChatScreen from './screens/StudyRoomChatScreen';
 import StudyRoomMembersScreen from './screens/StudyRoomMembersScreen';
+import RandomChatScreen from './screens/RandomChatScreen';
 
 const Stack = createNativeStackNavigator();
 export const navigationRef = createNavigationContainerRef();
@@ -192,6 +193,7 @@ export default function App() {
           <Stack.Screen name="CreateStudyRoom" component={CreateStudyRoomScreen} />
           <Stack.Screen name="StudyRoomChat" component={StudyRoomChatScreen} />
           <Stack.Screen name="StudyRoomMembers" component={StudyRoomMembersScreen} />
+          <Stack.Screen name="RandomChat" component={RandomChatScreen} />
         </Stack.Navigator>
       </NavigationContainer>
     </SettingsProvider>

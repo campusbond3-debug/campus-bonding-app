@@ -37,6 +37,14 @@ export default function StudyRoomChatScreen({ route, navigation }) {
     }
   }
 
+  async function markRead() {
+    try {
+      await supabase.rpc('mark_study_room_read', { p_room_id: roomId });
+    } catch (e) {
+      console.log('markRead error:', e.message);
+    }
+  }
+
   async function init() {
     try {
       setLoading(true);
@@ -47,12 +55,10 @@ export default function StudyRoomChatScreen({ route, navigation }) {
       const { data: profile } = await supabase.from('profiles').select('is_super_admin, is_admin').eq('id', user.id).single();
       setIsSuperAdmin(!!profile?.is_super_admin);
 
-      // Room
       const { data: roomData } = await supabase.from('study_rooms').select('*').eq('id', roomId).maybeSingle();
       if (!roomData) { Alert.alert('Room not found'); navigation.goBack(); return; }
       setRoom(roomData);
 
-      // My membership
       const { data: mine } = await supabase
         .from('study_room_members')
         .select('id, role, status')
@@ -61,7 +67,6 @@ export default function StudyRoomChatScreen({ route, navigation }) {
         .maybeSingle();
       setMyMembership(mine || null);
 
-      // Member count
       const { count } = await supabase
         .from('study_room_members')
         .select('id', { count: 'exact', head: true })
@@ -69,8 +74,10 @@ export default function StudyRoomChatScreen({ route, navigation }) {
         .eq('status', 'approved');
       setMemberCount(count || 0);
 
-      // If member: load messages + members (for profile cache) + subscribe realtime
       if (mine?.status === 'approved') {
+        // ✅ Mark as read when user opens the chat
+        await markRead();
+
         const { data: members } = await supabase
           .from('study_room_members')
           .select(`user_id, user:user_id (${SENDER_FIELDS})`)
@@ -88,7 +95,6 @@ export default function StudyRoomChatScreen({ route, navigation }) {
           .limit(200);
         setMessages(msgs || []);
 
-        // Realtime
         const channel = supabase
           .channel(`study_room_${roomId}`)
           .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'study_room_messages', filter: `room_id=eq.${roomId}` }, async (payload) => {
@@ -100,6 +106,8 @@ export default function StudyRoomChatScreen({ route, navigation }) {
             }
             setMessages(prev => prev.some(m => m.id === nm.id) ? prev : [...prev, { ...nm, sender }]);
             setTimeout(() => flatListRef.current?.scrollToEnd({ animated: true }), 100);
+            // ✅ Mark as read whenever a new message arrives while user is viewing
+            markRead();
           })
           .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'study_room_messages', filter: `room_id=eq.${roomId}` }, (payload) => {
             setMessages(prev => prev.filter(m => m.id !== payload.old.id));
@@ -128,14 +136,23 @@ export default function StudyRoomChatScreen({ route, navigation }) {
     }
   }
 
+  // ✅ Fixed: now uses RPC
   async function cancelMyRequest() {
     Alert.alert('Cancel Request', 'Remove your pending join request?', [
       { text: 'No', style: 'cancel' },
-      { text: 'Yes', style: 'destructive', onPress: async () => {
-        const { error } = await supabase.from('study_room_members').delete().eq('room_id', roomId).eq('user_id', currentUserId);
-        if (error) Alert.alert('Error', error.message);
-        else init();
-      }}
+      {
+        text: 'Yes, Cancel', style: 'destructive',
+        onPress: async () => {
+          try {
+            const { error } = await supabase.rpc('cancel_study_room_request', { p_room_id: roomId });
+            if (error) throw error;
+            Alert.alert('Cancelled', 'Your request has been cancelled.');
+            init();
+          } catch (e) {
+            Alert.alert('Error', e.message);
+          }
+        }
+      }
     ]);
   }
 
@@ -152,6 +169,7 @@ export default function StudyRoomChatScreen({ route, navigation }) {
         content: text,
       });
       if (error) throw error;
+      await markRead();
     } catch (e) {
       Alert.alert('Error', e.message);
       setNewMsg(text);
@@ -165,8 +183,7 @@ export default function StudyRoomChatScreen({ route, navigation }) {
     const isMine = msg.sender_id === currentUserId;
     if (!isOwner && !isSuperAdmin && !isMine) return;
 
-    const buttons = [];
-    buttons.push({ text: 'Cancel', style: 'cancel' });
+    const buttons = [{ text: 'Cancel', style: 'cancel' }];
     if (isOwner || isSuperAdmin || isMine) {
       buttons.push({
         text: '🗑️ Delete Message',
@@ -184,22 +201,28 @@ export default function StudyRoomChatScreen({ route, navigation }) {
   async function handleLeave() {
     Alert.alert('Leave Room', 'Leave this study room?', [
       { text: 'Cancel', style: 'cancel' },
-      { text: 'Leave', style: 'destructive', onPress: async () => {
-        const { error } = await supabase.rpc('leave_study_room', { p_room_id: roomId });
-        if (error) Alert.alert('Error', error.message);
-        else navigation.goBack();
-      }}
+      {
+        text: 'Leave', style: 'destructive',
+        onPress: async () => {
+          const { error } = await supabase.rpc('leave_study_room', { p_room_id: roomId });
+          if (error) Alert.alert('Error', error.message);
+          else navigation.goBack();
+        }
+      }
     ]);
   }
 
   async function handleDeleteRoom() {
     Alert.alert('Delete Room', 'This will permanently delete the room and all messages.', [
       { text: 'Cancel', style: 'cancel' },
-      { text: 'Delete', style: 'destructive', onPress: async () => {
-        const { error } = await supabase.rpc('delete_study_room', { p_room_id: roomId });
-        if (error) Alert.alert('Error', error.message);
-        else navigation.goBack();
-      }}
+      {
+        text: 'Delete', style: 'destructive',
+        onPress: async () => {
+          const { error } = await supabase.rpc('delete_study_room', { p_room_id: roomId });
+          if (error) Alert.alert('Error', error.message);
+          else navigation.goBack();
+        }
+      }
     ]);
   }
 
@@ -214,7 +237,6 @@ export default function StudyRoomChatScreen({ route, navigation }) {
   const isOwner = room?.owner_id === currentUserId;
   const isApproved = myMembership?.status === 'approved';
 
-  // Non-member / Pending views
   if (!isApproved) {
     const isPending = myMembership?.status === 'pending';
     const isFull = (memberCount || 0) >= (room?.max_members || 50);
@@ -264,7 +286,6 @@ export default function StudyRoomChatScreen({ route, navigation }) {
     );
   }
 
-  // Approved member view (chat)
   const renderMessage = ({ item }) => {
     const isMine = item.sender_id === currentUserId;
     const s = item.sender || {};

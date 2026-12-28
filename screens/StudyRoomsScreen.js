@@ -1,7 +1,7 @@
-import React, { useState, useCallback } from 'react';
+import React, { useState, useCallback, useMemo } from 'react';
 import {
   StyleSheet, Text, View, SafeAreaView, FlatList, TouchableOpacity,
-  TextInput, ActivityIndicator, Alert, Platform, RefreshControl, Image
+  TextInput, ActivityIndicator, Alert, Platform, RefreshControl, ScrollView
 } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import { supabase } from '../lib/supabase';
@@ -14,6 +14,9 @@ export default function StudyRoomsScreen({ navigation }) {
   const [refreshing, setRefreshing] = useState(false);
   const [search, setSearch] = useState('');
   const [currentUserId, setCurrentUserId] = useState(null);
+  const [activeTab, setActiveTab] = useState('mine');
+  const [selectedDept, setSelectedDept] = useState(null);
+  const [cancellingId, setCancellingId] = useState(null);
 
   useFocusEffect(useCallback(() => { loadRooms(); }, []));
 
@@ -23,7 +26,7 @@ export default function StudyRoomsScreen({ navigation }) {
       const { data: { user } } = await supabase.auth.getUser();
       if (user) setCurrentUserId(user.id);
 
-      const { data, error } = await supabase.rpc('list_study_rooms', { p_search: search || null });
+      const { data, error } = await supabase.rpc('list_study_rooms', { p_search: null });
       if (error) throw error;
       setRooms(data || []);
     } catch (e) {
@@ -39,11 +42,71 @@ export default function StudyRoomsScreen({ navigation }) {
     loadRooms();
   }
 
+  const myRooms = useMemo(
+    () => rooms.filter(r => r.my_status === 'approved' || r.my_status === 'pending'),
+    [rooms]
+  );
+
+  const globalRooms = useMemo(
+    () => rooms.filter(r => r.my_status !== 'approved'),
+    [rooms]
+  );
+
+  // Global ট্যাবের জন্য unique departments
+  const globalDepartments = useMemo(() => {
+    const depts = globalRooms
+      .map(r => (r.department || '').trim())
+      .filter(Boolean);
+    return [...new Set(depts)].sort();
+  }, [globalRooms]);
+
+  const displayedRooms = useMemo(() => {
+    const source = activeTab === 'mine' ? myRooms : globalRooms;
+    const q = search.trim().toLowerCase();
+
+    return source.filter(r => {
+      const matchSearch = !q ||
+        (r.name || '').toLowerCase().includes(q) ||
+        (r.course_code || '').toLowerCase().includes(q) ||
+        (r.department || '').toLowerCase().includes(q) ||
+        (r.university_name || '').toLowerCase().includes(q);
+      const matchDept = activeTab !== 'global' || !selectedDept || (r.department || '').trim() === selectedDept;
+      return matchSearch && matchDept;
+    });
+  }, [activeTab, myRooms, globalRooms, search, selectedDept]);
+
+  async function handleCancelRequest(room) {
+    Alert.alert(
+      'Cancel Request',
+      `Cancel your join request for "${room.name}"?`,
+      [
+        { text: 'No', style: 'cancel' },
+        {
+          text: 'Cancel Request',
+          style: 'destructive',
+          onPress: async () => {
+            setCancellingId(room.id);
+            try {
+              const { error } = await supabase.rpc('cancel_study_room_request', { p_room_id: room.id });
+              if (error) throw error;
+              loadRooms();
+            } catch (e) {
+              Alert.alert('Error', e.message);
+            } finally {
+              setCancellingId(null);
+            }
+          }
+        }
+      ]
+    );
+  }
+
   const renderRoom = ({ item }) => {
     const isOwner = item.owner_id === currentUserId;
     const isMember = item.my_status === 'approved';
     const isPending = item.my_status === 'pending';
     const isFull = item.member_count >= item.max_members;
+    const unread = item.unread_count || 0;
 
     let badgeText = null;
     let badgeStyle = null;
@@ -58,29 +121,30 @@ export default function StudyRoomsScreen({ navigation }) {
       >
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' }}>
           <View style={{ flex: 1 }}>
-            <Text style={[styles.roomName, { color: theme.text }]}>{item.name}</Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap' }}>
+              <Text style={[styles.roomName, { color: theme.text }]}>{item.name}</Text>
+              {unread > 0 && isMember && (
+                <View style={styles.unreadBadge}>
+                  <Text style={styles.unreadBadgeText}>{unread > 99 ? '99+' : unread}</Text>
+                </View>
+              )}
+            </View>
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', marginTop: 4 }}>
               {item.course_code ? (
-                <View style={styles.courseTag}>
-                  <Text style={styles.courseTagText}>📘 {item.course_code}</Text>
-                </View>
+                <View style={styles.courseTag}><Text style={styles.courseTagText}>📘 {item.course_code}</Text></View>
               ) : null}
               {item.department ? (
-                <View style={styles.deptTag}>
-                  <Text style={styles.deptTagText}>📚 {item.department}</Text>
-                </View>
+                <View style={styles.deptTag}><Text style={styles.deptTagText}>📚 {item.department}</Text></View>
               ) : null}
               {item.university_name ? (
-                <View style={styles.uniTag}>
-                  <Text style={styles.uniTagText}>🏛️ {item.university_name}</Text>
-                </View>
-              ) : null}
+                <View style={styles.uniTag}><Text style={styles.uniTagText}>🏛️ {item.university_name}</Text></View>
+              ) : (
+                <View style={styles.globalTag}><Text style={styles.globalTagText}>🌍 Global</Text></View>
+              )}
             </View>
           </View>
           {badgeText && (
-            <View style={badgeStyle}>
-              <Text style={styles.badgeText}>{badgeText}</Text>
-            </View>
+            <View style={badgeStyle}><Text style={styles.badgeText}>{badgeText}</Text></View>
           )}
         </View>
 
@@ -96,6 +160,20 @@ export default function StudyRoomsScreen({ navigation }) {
             <Text style={styles.fullTag}>FULL</Text>
           )}
         </View>
+
+        {isPending && (
+          <TouchableOpacity
+            style={styles.cancelReqBtn}
+            onPress={() => handleCancelRequest(item)}
+            disabled={cancellingId === item.id}
+          >
+            {cancellingId === item.id ? (
+              <ActivityIndicator size="small" color="#dc2626" />
+            ) : (
+              <Text style={styles.cancelReqBtnText}>✕ Cancel Request</Text>
+            )}
+          </TouchableOpacity>
+        )}
       </TouchableOpacity>
     );
   };
@@ -112,33 +190,99 @@ export default function StudyRoomsScreen({ navigation }) {
         </TouchableOpacity>
       </View>
 
+      {/* Tabs */}
+      <View style={[styles.tabRow, { backgroundColor: theme.headerBg, borderBottomColor: theme.border }]}>
+        <TouchableOpacity
+          style={[styles.tabBtn, activeTab === 'mine' && styles.tabBtnActive]}
+          onPress={() => { setActiveTab('mine'); setSelectedDept(null); }}
+        >
+          <Text style={[styles.tabText, activeTab === 'mine' && styles.tabTextActive]}>
+            🎓 My Rooms ({myRooms.length})
+          </Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          style={[styles.tabBtn, activeTab === 'global' && styles.tabBtnActive]}
+          onPress={() => setActiveTab('global')}
+        >
+          <Text style={[styles.tabText, activeTab === 'global' && styles.tabTextActive]}>
+            🌍 Global ({globalRooms.length})
+          </Text>
+        </TouchableOpacity>
+      </View>
+
       <View style={[styles.searchBox, { backgroundColor: theme.headerBg }]}>
         <TextInput
           style={[styles.searchInput, { backgroundColor: theme.inputBg, color: theme.text }]}
-          placeholder="Search by name, course or department..."
+          placeholder={activeTab === 'mine' ? 'Search my rooms...' : 'Search by name, course or university...'}
           placeholderTextColor="#94a3b8"
           value={search}
           onChangeText={setSearch}
-          onSubmitEditing={loadRooms}
           returnKeyType="search"
         />
       </View>
+
+      {/* Department Filter Chips (শুধু Global ট্যাবে) */}
+      {activeTab === 'global' && globalDepartments.length > 0 && (
+        <View style={[styles.chipsWrapper, { backgroundColor: theme.headerBg, borderBottomColor: theme.border }]}>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 15, paddingVertical: 8 }}>
+            <TouchableOpacity
+              style={[styles.chip, !selectedDept && styles.chipActive]}
+              onPress={() => setSelectedDept(null)}
+            >
+              <Text style={[styles.chipText, !selectedDept && styles.chipTextActive]}>All Departments</Text>
+            </TouchableOpacity>
+            {globalDepartments.map((dept) => (
+              <TouchableOpacity
+                key={dept}
+                style={[styles.chip, selectedDept === dept && styles.chipActive]}
+                onPress={() => setSelectedDept(dept)}
+              >
+                <Text style={[styles.chipText, selectedDept === dept && styles.chipTextActive]}>
+                  📚 {dept}
+                </Text>
+              </TouchableOpacity>
+            ))}
+          </ScrollView>
+        </View>
+      )}
 
       {loading && rooms.length === 0 ? (
         <View style={styles.loader}><ActivityIndicator size="large" color="#8b5cf6" /></View>
       ) : (
         <FlatList
-          data={rooms}
+          data={displayedRooms}
           keyExtractor={(item) => item.id}
           renderItem={renderRoom}
           contentContainerStyle={{ padding: 15 }}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
           ListEmptyComponent={
-            <View style={{ alignItems: 'center', marginTop: 60 }}>
-              <Text style={{ fontSize: 40 }}>📭</Text>
-              <Text style={[styles.emptyText, { color: theme.subText }]}>
-                No study rooms yet. Create the first one!
+            <View style={{ alignItems: 'center', marginTop: 60, paddingHorizontal: 25 }}>
+              <Text style={{ fontSize: 40 }}>
+                {activeTab === 'mine' ? '👥' : '🌍'}
               </Text>
+              <Text style={[styles.emptyText, { color: theme.subText }]}>
+                {search || (activeTab === 'global' && selectedDept)
+                  ? 'No rooms match your filters.'
+                  : activeTab === 'mine'
+                  ? "You haven't joined any study rooms yet.\nExplore Global Rooms to find one!"
+                  : 'No rooms available to join yet.\nCreate the first one!'}
+              </Text>
+              {activeTab === 'mine' && !search && (
+                <TouchableOpacity
+                  style={styles.exploreBtn}
+                  onPress={() => setActiveTab('global')}
+                >
+                  <Text style={styles.exploreBtnText}>Explore Global Rooms →</Text>
+                </TouchableOpacity>
+              )}
+              {activeTab === 'global' && (search || selectedDept) && (
+                <TouchableOpacity
+                  style={styles.exploreBtn}
+                  onPress={() => { setSearch(''); setSelectedDept(null); }}
+                >
+                  <Text style={styles.exploreBtnText}>Clear Filters</Text>
+                </TouchableOpacity>
+              )}
             </View>
           }
         />
@@ -158,25 +302,59 @@ const styles = StyleSheet.create({
   headerTitle: { fontSize: 18, fontWeight: 'bold' },
   addBtnText: { color: '#8b5cf6', fontWeight: 'bold', fontSize: 14 },
 
+  tabRow: { flexDirection: 'row', paddingHorizontal: 12, paddingVertical: 8, borderBottomWidth: 1 },
+  tabBtn: { flex: 1, paddingVertical: 10, alignItems: 'center', borderRadius: 10, marginHorizontal: 4, backgroundColor: '#f1f5f9' },
+  tabBtnActive: { backgroundColor: '#ede9fe' },
+  tabText: { fontSize: 13, fontWeight: 'bold', color: '#64748b' },
+  tabTextActive: { color: '#6d28d9', fontWeight: 'bold' },
+
   searchBox: { paddingHorizontal: 15, paddingVertical: 10 },
   searchInput: { borderRadius: 10, paddingHorizontal: 15, paddingVertical: 10, fontSize: 14 },
+
+  chipsWrapper: { borderBottomWidth: 1 },
+  chip: {
+    paddingHorizontal: 12, paddingVertical: 6, borderRadius: 16,
+    backgroundColor: '#f1f5f9', marginRight: 8, borderWidth: 1, borderColor: '#e2e8f0',
+  },
+  chipActive: { backgroundColor: '#8b5cf6', borderColor: '#8b5cf6' },
+  chipText: { fontSize: 12, fontWeight: '600', color: '#475569' },
+  chipTextActive: { color: '#fff', fontWeight: 'bold' },
 
   loader: { flex: 1, justifyContent: 'center', alignItems: 'center' },
   card: { padding: 15, borderRadius: 14, borderWidth: 1, marginBottom: 12 },
   roomName: { fontSize: 16, fontWeight: 'bold' },
+  unreadBadge: {
+    backgroundColor: '#dc2626', paddingHorizontal: 7, paddingVertical: 2,
+    borderRadius: 10, marginLeft: 8, minWidth: 22, alignItems: 'center',
+  },
+  unreadBadgeText: { color: '#fff', fontSize: 11, fontWeight: 'bold' },
+
   courseTag: { backgroundColor: '#ede9fe', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 8, marginRight: 6, marginTop: 4 },
   courseTagText: { fontSize: 11, fontWeight: 'bold', color: '#6d28d9' },
   deptTag: { backgroundColor: '#dcfce7', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 8, marginRight: 6, marginTop: 4 },
   deptTagText: { fontSize: 11, fontWeight: 'bold', color: '#166534' },
   uniTag: { backgroundColor: '#e0f2fe', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 8, marginRight: 6, marginTop: 4 },
   uniTagText: { fontSize: 11, fontWeight: 'bold', color: '#0369a1' },
+  globalTag: { backgroundColor: '#dcfce7', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 8, marginRight: 6, marginTop: 4 },
+  globalTagText: { fontSize: 11, fontWeight: 'bold', color: '#166534' },
+
   badgeOwner: { backgroundColor: '#fef3c7', paddingHorizontal: 8, paddingVertical: 4, borderRadius: 8, marginLeft: 8 },
   badgeMember: { backgroundColor: '#dcfce7', paddingHorizontal: 8, paddingVertical: 4, borderRadius: 8, marginLeft: 8 },
   badgePending: { backgroundColor: '#fee2e2', paddingHorizontal: 8, paddingVertical: 4, borderRadius: 8, marginLeft: 8 },
   badgeText: { fontSize: 11, fontWeight: 'bold', color: '#1e293b' },
+
   desc: { fontSize: 13, marginTop: 8, lineHeight: 19 },
   footerRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 10 },
   metaText: { fontSize: 12 },
   fullTag: { fontSize: 10, fontWeight: 'bold', color: '#dc2626' },
-  emptyText: { textAlign: 'center', marginTop: 10, fontSize: 14 },
+
+  cancelReqBtn: {
+    marginTop: 10, paddingVertical: 8, borderRadius: 8,
+    backgroundColor: '#fee2e2', alignItems: 'center',
+  },
+  cancelReqBtnText: { color: '#dc2626', fontWeight: 'bold', fontSize: 13 },
+
+  emptyText: { textAlign: 'center', marginTop: 10, fontSize: 14, lineHeight: 21 },
+  exploreBtn: { marginTop: 18, backgroundColor: '#8b5cf6', paddingVertical: 12, paddingHorizontal: 24, borderRadius: 10 },
+  exploreBtnText: { color: '#fff', fontWeight: 'bold', fontSize: 14 },
 });

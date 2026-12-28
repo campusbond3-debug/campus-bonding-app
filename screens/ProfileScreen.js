@@ -1,7 +1,7 @@
 import React, { useState, useCallback } from 'react';
 import { 
   StyleSheet, Text, View, SafeAreaView, TouchableOpacity, 
-  Alert, ActivityIndicator, Platform, ScrollView, Image, Modal 
+  Alert, ActivityIndicator, Platform, ScrollView, Image, Modal, Switch 
 } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { decode } from 'base64-arraybuffer';
@@ -13,7 +13,7 @@ import { useSettings } from '../lib/SettingsContext';
 import { INTERESTS } from '../lib/interests';
 
 export default function ProfileScreen({ navigation }) {
-  const { theme, darkMode } = useSettings();
+  const { theme } = useSettings();
   const [profile, setProfile] = useState(null);
   const [loading, setLoading] = useState(true);
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
@@ -130,6 +130,20 @@ export default function ProfileScreen({ navigation }) {
       Alert.alert('Error', e.message);
     } finally {
       setSavingInterests(false);
+    }
+  }
+
+  async function handleToggleAnonymous(value) {
+    try {
+      const { data: { user } } = await supabase.auth.getUser();
+      const { error } = await supabase
+        .from('profiles')
+        .update({ allow_anonymous: value })
+        .eq('id', user.id);
+      if (error) throw error;
+      setProfile({ ...profile, allow_anonymous: value });
+    } catch (e) {
+      Alert.alert('Error', e.message);
     }
   }
 
@@ -252,6 +266,22 @@ export default function ProfileScreen({ navigation }) {
               Add your interests to get smart mentor matches.
             </Text>
           )}
+        </View>
+
+        {/* Anonymous Messages Toggle */}
+        <View style={[styles.interestsBox, { backgroundColor: theme.card, borderColor: theme.border, marginTop: 15 }]}>
+          <View style={styles.interestsHeader}>
+            <Text style={[styles.interestsTitle, { color: theme.text }]}>🕵️ Anonymous Messages</Text>
+            <Switch
+              value={!!profile?.allow_anonymous}
+              onValueChange={handleToggleAnonymous}
+              trackColor={{ false: '#cbd5e1', true: '#8b5cf6' }}
+              thumbColor={profile?.allow_anonymous ? '#ffffff' : '#f8fafc'}
+            />
+          </View>
+          <Text style={[styles.interestsEmpty, { color: theme.subText }]}>
+            When ON, other students can send you anonymous messages. They won't see your name — only the text will appear in their Fun Zone → Anonymous tab.
+          </Text>
         </View>
 
         {/* Info Card */}
@@ -379,9 +409,7 @@ const styles = StyleSheet.create({
   earnedBadge: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: 12, margin: 4 },
   earnedBadgeText: { fontSize: 11, fontWeight: 'bold' },
 
-  interestsBox: {
-    marginHorizontal: 20, marginTop: 20, padding: 15, borderRadius: 15, borderWidth: 1,
-  },
+  interestsBox: { marginHorizontal: 20, marginTop: 20, padding: 15, borderRadius: 15, borderWidth: 1 },
   interestsHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 },
   interestsTitle: { fontSize: 15, fontWeight: 'bold' },
   editInterestsText: { color: '#8b5cf6', fontWeight: 'bold', fontSize: 13 },
@@ -399,10 +427,7 @@ const styles = StyleSheet.create({
   modalTitle: { fontSize: 18, fontWeight: 'bold', marginBottom: 4 },
   modalSub: { fontSize: 12, marginBottom: 8 },
   interestsGrid: { flexDirection: 'row', flexWrap: 'wrap' },
-  interestOption: {
-    paddingHorizontal: 12, paddingVertical: 8, borderRadius: 18,
-    backgroundColor: '#f1f5f9', margin: 4,
-  },
+  interestOption: { paddingHorizontal: 12, paddingVertical: 8, borderRadius: 18, backgroundColor: '#f1f5f9', margin: 4 },
   interestOptionActive: { backgroundColor: '#8b5cf6' },
   interestOptionText: { fontSize: 12, fontWeight: 'bold', color: '#475569' },
   modalActions: { flexDirection: 'row', justifyContent: 'flex-end', marginTop: 12 },

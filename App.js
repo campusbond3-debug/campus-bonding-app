@@ -50,6 +50,9 @@ import CreateStudyRoomScreen from './screens/CreateStudyRoomScreen';
 import StudyRoomChatScreen from './screens/StudyRoomChatScreen';
 import StudyRoomMembersScreen from './screens/StudyRoomMembersScreen';
 import RandomChatScreen from './screens/RandomChatScreen';
+import FunZoneScreen from './screens/FunZoneScreen';
+import CreateMemeScreen from './screens/CreateMemeScreen';
+import SendAnonymousScreen from './screens/SendAnonymousScreen';
 
 const Stack = createNativeStackNavigator();
 export const navigationRef = createNavigationContainerRef();
@@ -194,6 +197,9 @@ export default function App() {
           <Stack.Screen name="StudyRoomChat" component={StudyRoomChatScreen} />
           <Stack.Screen name="StudyRoomMembers" component={StudyRoomMembersScreen} />
           <Stack.Screen name="RandomChat" component={RandomChatScreen} />
+          <Stack.Screen name="FunZone" component={FunZoneScreen} />
+          <Stack.Screen name="CreateMeme" component={CreateMemeScreen} />
+          <Stack.Screen name="SendAnonymous" component={SendAnonymousScreen} />
         </Stack.Navigator>
       </NavigationContainer>
     </SettingsProvider>

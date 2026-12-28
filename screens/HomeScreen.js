@@ -244,6 +244,16 @@ export default function HomeScreen({ navigation }) {
             <Text style={[styles.cardTitle, { color: theme.text }]}>Random Chat</Text>
             <Text style={[styles.cardSubtitle, { color: theme.subText }]}>Meet a random stranger</Text>
           </TouchableOpacity>
+
+          {/* 10. Fun Zone */}
+          <TouchableOpacity
+            style={[styles.card, { backgroundColor: darkMode ? '#1e293b' : '#fff7ed' }]}
+            onPress={() => navigation.navigate('FunZone')}
+          >
+            <Text style={styles.cardIcon}>🎉</Text>
+            <Text style={[styles.cardTitle, { color: theme.text }]}>Fun Zone</Text>
+            <Text style={[styles.cardSubtitle, { color: theme.subText }]}>Memes & anonymous</Text>
+          </TouchableOpacity>
         </View>
       </ScrollView>
     </SafeAreaView>

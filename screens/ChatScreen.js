@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { 
   StyleSheet, 
   Text, 
@@ -12,12 +12,66 @@ import {
   Image,
   Alert,
   ActivityIndicator,
-  Modal 
+  Modal,
+  Animated
 } from 'react-native';
 import * as ImagePicker from 'expo-image-picker'; 
 import * as Clipboard from 'expo-clipboard'; 
 import { decode } from 'base64-arraybuffer'; 
 import { supabase } from '../lib/supabase';
+import { usePressAnimation } from '../lib/AnimatedCard';
+
+const AnimatedTouchable = Animated.createAnimatedComponent(TouchableOpacity);
+
+/** প্রতিটি মেসেজ বাবলের entrance (fade + slide-up) + press scale */
+function MessageBubble({ item, isMyMessage, onPress, onLongPress }) {
+  const opacity = useRef(new Animated.Value(0)).current;
+  const translateY = useRef(new Animated.Value(10)).current;
+  const started = useRef(false);
+  const { scale, onPressIn, onPressOut } = usePressAnimation(0.97);
+
+  useEffect(() => {
+    if (started.current) return;
+    started.current = true;
+    Animated.parallel([
+      Animated.timing(opacity, {
+        toValue: 1,
+        duration: 220,
+        useNativeDriver: true,
+      }),
+      Animated.timing(translateY, {
+        toValue: 0,
+        duration: 220,
+        useNativeDriver: true,
+      }),
+    ]).start();
+  }, [opacity, translateY]);
+
+  const messageContent = item.image_url ? (
+    <Image source={{ uri: item.image_url }} style={styles.chatImage} resizeMode="cover" />
+  ) : (
+    <Text style={[styles.messageText, isMyMessage ? styles.myMessageText : styles.theirMessageText]}>
+      {item.content}
+    </Text>
+  );
+
+  return (
+    <AnimatedTouchable
+      activeOpacity={0.85}
+      onPress={onPress}
+      onLongPress={onLongPress}
+      onPressIn={onPressIn}
+      onPressOut={onPressOut}
+      style={[
+        item.image_url ? styles.imageBubble : styles.messageBubble, 
+        isMyMessage ? styles.myMessage : styles.theirMessage,
+        { opacity, transform: [{ translateY }, { scale }] }
+      ]}
+    >
+      {messageContent}
+    </AnimatedTouchable>
+  );
+}
 
 export default function ChatScreen({ route, navigation }) {
   const { receiverId, receiverName } = route.params;
@@ -36,11 +90,17 @@ export default function ChatScreen({ route, navigation }) {
 
   const flatListRef = useRef(null); 
 
-  const scrollToBottom = () => {
+  // press-scale hooks for buttons
+  const backPress = usePressAnimation(0.92);
+  const reportPress = usePressAnimation(0.92);
+  const imageBtnPress = usePressAnimation(0.9);
+  const sendBtnPress = usePressAnimation(0.93);
+
+  const scrollToBottom = useCallback(() => {
     setTimeout(() => {
       flatListRef.current?.scrollToEnd({ animated: true });
     }, 100);
-  };
+  }, []);
 
   useEffect(() => {
     let messageSubscription;
@@ -90,7 +150,7 @@ export default function ChatScreen({ route, navigation }) {
     return () => {
       if (messageSubscription) supabase.removeChannel(messageSubscription);
     };
-  }, [receiverId]);
+  }, [receiverId, scrollToBottom]);
 
   async function handleSendMessage() {
     if (newMessage.trim() === '') return;
@@ -203,18 +263,10 @@ export default function ChatScreen({ route, navigation }) {
 
   const renderMessage = ({ item }) => {
     const isMyMessage = item.sender_id === currentUserId;
-    
-    const messageContent = item.image_url ? (
-      <Image source={{ uri: item.image_url }} style={styles.chatImage} resizeMode="cover" />
-    ) : (
-      <Text style={[styles.messageText, isMyMessage ? styles.myMessageText : styles.theirMessageText]}>
-        {item.content}
-      </Text>
-    );
-
     return (
-      <TouchableOpacity 
-        activeOpacity={0.8}
+      <MessageBubble
+        item={item}
+        isMyMessage={isMyMessage}
         onPress={() => {
           if (item.image_url) {
             setSelectedImage(item.image_url);
@@ -225,26 +277,29 @@ export default function ChatScreen({ route, navigation }) {
           setSelectedMessage(item);
           setActionMenuVisible(true);
         }}
-        style={[
-          item.image_url ? styles.imageBubble : styles.messageBubble, 
-          isMyMessage ? styles.myMessage : styles.theirMessage
-        ]}
-      >
-        {messageContent}
-      </TouchableOpacity>
+      />
     );
   };
 
   return (
     <SafeAreaView style={styles.container}>
       <View style={styles.header}>
-        <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backBtn}>
+        <AnimatedTouchable
+          onPress={() => navigation.goBack()}
+          onPressIn={backPress.onPressIn}
+          onPressOut={backPress.onPressOut}
+          style={[styles.backBtn, { transform: [{ scale: backPress.scale }] }]}
+          activeOpacity={0.9}
+        >
           <Text style={styles.backBtnText}>← Back</Text>
-        </TouchableOpacity>
+        </AnimatedTouchable>
         <Text style={styles.headerTitle}>{receiverName}</Text>
         
-        <TouchableOpacity
-          style={styles.reportBtn}
+        <AnimatedTouchable
+          style={[styles.reportBtn, { transform: [{ scale: reportPress.scale }] }]}
+          onPressIn={reportPress.onPressIn}
+          onPressOut={reportPress.onPressOut}
+          activeOpacity={0.9}
           onPress={() =>
             navigation.navigate('ReportUser', {
               reportedUserId: receiverId,
@@ -253,7 +308,7 @@ export default function ChatScreen({ route, navigation }) {
           }
         >
           <Text style={styles.reportBtnText}>⚠️ Report</Text>
-        </TouchableOpacity>
+        </AnimatedTouchable>
       </View>
 
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={styles.keyboardView}>
@@ -275,9 +330,16 @@ export default function ChatScreen({ route, navigation }) {
         />
 
         <View style={styles.inputContainer}>
-          <TouchableOpacity style={styles.imageBtn} onPress={pickAndSendImage} disabled={uploading}>
+          <AnimatedTouchable
+            style={[styles.imageBtn, { transform: [{ scale: imageBtnPress.scale }] }]}
+            onPress={pickAndSendImage}
+            onPressIn={imageBtnPress.onPressIn}
+            onPressOut={imageBtnPress.onPressOut}
+            activeOpacity={0.9}
+            disabled={uploading}
+          >
             {uploading ? <ActivityIndicator size="small" color="#8b5cf6" /> : <Text style={{ fontSize: 22 }}>🖼️</Text>}
-          </TouchableOpacity>
+          </AnimatedTouchable>
 
           <TextInput
             style={styles.textInput}
@@ -287,9 +349,15 @@ export default function ChatScreen({ route, navigation }) {
             onChangeText={setNewMessage}
             multiline
           />
-          <TouchableOpacity style={styles.sendBtn} onPress={handleSendMessage}>
+          <AnimatedTouchable
+            style={[styles.sendBtn, { transform: [{ scale: sendBtnPress.scale }] }]}
+            onPress={handleSendMessage}
+            onPressIn={sendBtnPress.onPressIn}
+            onPressOut={sendBtnPress.onPressOut}
+            activeOpacity={0.9}
+          >
             <Text style={styles.sendBtnText}>{editingMessageId ? "Update" : "Send"}</Text>
-          </TouchableOpacity>
+          </AnimatedTouchable>
         </View>
       </KeyboardAvoidingView>
 

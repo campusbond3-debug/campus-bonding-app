@@ -1,7 +1,7 @@
-import React, { useState, useCallback } from 'react';
+import React, { useState, useCallback, useEffect, useRef } from 'react';
 import { 
   StyleSheet, Text, View, SafeAreaView, TouchableOpacity, 
-  Alert, ActivityIndicator, Platform, ScrollView, Image, Modal, Switch 
+  Alert, ActivityIndicator, Platform, ScrollView, Image, Modal, Switch, Animated 
 } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { decode } from 'base64-arraybuffer';
@@ -11,6 +11,48 @@ import { calculateAcademicStatus } from '../lib/academicStatus';
 import { getLevelInfo, getUserBadges } from '../lib/gamification';
 import { useSettings } from '../lib/SettingsContext';
 import { INTERESTS } from '../lib/interests';
+import { usePressAnimation } from '../lib/AnimatedCard';
+
+const AnimatedTouchable = Animated.createAnimatedComponent(TouchableOpacity);
+
+/** Lightweight fade-in wrapper (no layout impact) */
+function FadeInView({ children, delay = 0, style }) {
+  const opacity = useRef(new Animated.Value(0)).current;
+  const started = useRef(false);
+  useEffect(() => {
+    if (started.current) return;
+    started.current = true;
+    Animated.timing(opacity, {
+      toValue: 1,
+      duration: 350,
+      delay,
+      useNativeDriver: true,
+    }).start();
+  }, [opacity, delay]);
+  return <Animated.View style={[style, { opacity }]}>{children}</Animated.View>;
+}
+
+/** Interest chip in modal (own component → safe hook usage inside map) */
+function InterestChip({ label, isSelected, onPress }) {
+  const { scale, onPressIn, onPressOut } = usePressAnimation(0.92);
+  return (
+    <AnimatedTouchable
+      style={[
+        styles.interestOption,
+        isSelected && styles.interestOptionActive,
+        { transform: [{ scale }] },
+      ]}
+      onPress={onPress}
+      onPressIn={onPressIn}
+      onPressOut={onPressOut}
+      activeOpacity={0.9}
+    >
+      <Text style={[styles.interestOptionText, isSelected && { color: '#fff' }]}>
+        {label}
+      </Text>
+    </AnimatedTouchable>
+  );
+}
 
 export default function ProfileScreen({ navigation }) {
   const { theme } = useSettings();
@@ -22,6 +64,13 @@ export default function ProfileScreen({ navigation }) {
   const [interestsModalVisible, setInterestsModalVisible] = useState(false);
   const [selectedInterests, setSelectedInterests] = useState([]);
   const [savingInterests, setSavingInterests] = useState(false);
+
+  // press scales
+  const editCoverPress = usePressAnimation(0.92);
+  const editAvatarPress = usePressAnimation(0.9);
+  const editInterestsPress = usePressAnimation(0.92);
+  const cancelPress = usePressAnimation(0.95);
+  const savePress = usePressAnimation(0.95);
 
   useFocusEffect(useCallback(() => { fetchProfile(); }, []));
 
@@ -183,13 +232,16 @@ export default function ProfileScreen({ navigation }) {
               <Text style={styles.coverPlaceholderText}>Campus Bonding</Text>
             </View>
           )}
-          <TouchableOpacity
-            style={styles.editCoverBtn}
+          <AnimatedTouchable
+            style={[styles.editCoverBtn, { transform: [{ scale: editCoverPress.scale }] }]}
             onPress={() => pickAndUploadImage('cover')}
+            onPressIn={editCoverPress.onPressIn}
+            onPressOut={editCoverPress.onPressOut}
+            activeOpacity={0.9}
             disabled={uploadingCover}
           >
             {uploadingCover ? <ActivityIndicator size="small" color="#fff" /> : <Text style={styles.editCoverText}>📷 Edit Cover</Text>}
-          </TouchableOpacity>
+          </AnimatedTouchable>
         </View>
 
         <View style={styles.avatarSection}>
@@ -201,13 +253,16 @@ export default function ProfileScreen({ navigation }) {
                 <Text style={styles.avatarPlaceholderText}>{firstLetter}</Text>
               </View>
             )}
-            <TouchableOpacity
-              style={styles.editAvatarBtn}
+            <AnimatedTouchable
+              style={[styles.editAvatarBtn, { transform: [{ scale: editAvatarPress.scale }] }]}
               onPress={() => pickAndUploadImage('avatar')}
+              onPressIn={editAvatarPress.onPressIn}
+              onPressOut={editAvatarPress.onPressOut}
+              activeOpacity={0.9}
               disabled={uploadingAvatar}
             >
               {uploadingAvatar ? <ActivityIndicator size="small" color="#fff" /> : <Text style={{ fontSize: 16 }}>📷</Text>}
-            </TouchableOpacity>
+            </AnimatedTouchable>
           </View>
 
           <Text style={[styles.name, { color: theme.text }]}>{displayName}</Text>
@@ -229,86 +284,99 @@ export default function ProfileScreen({ navigation }) {
             </View>
           </View>
 
-          <View style={styles.pointsBanner}>
-            <Text style={styles.pointsBig}>🏆 {profile?.points || 0} Points</Text>
-            <Text style={styles.pointsLevel}>{levelInfo.title}</Text>
-          </View>
+          <FadeInView delay={80}>
+            <View style={styles.pointsBanner}>
+              <Text style={styles.pointsBig}>🏆 {profile?.points || 0} Points</Text>
+              <Text style={styles.pointsLevel}>{levelInfo.title}</Text>
+            </View>
+          </FadeInView>
 
           {earnedBadges.length > 0 && (
-            <View style={styles.badgesWrap}>
+            <FadeInView delay={140} style={styles.badgesWrap}>
               {earnedBadges.map((b) => (
                 <View key={b.key} style={[styles.earnedBadge, { backgroundColor: b.bg }]}>
                   <Text style={[styles.earnedBadgeText, { color: b.color }]}>{b.label}</Text>
                 </View>
               ))}
-            </View>
+            </FadeInView>
           )}
         </View>
 
         {/* Interests Section */}
-        <View style={[styles.interestsBox, { backgroundColor: theme.card, borderColor: theme.border }]}>
-          <View style={styles.interestsHeader}>
-            <Text style={[styles.interestsTitle, { color: theme.text }]}>💡 Interests</Text>
-            <TouchableOpacity onPress={openInterestsModal}>
-              <Text style={styles.editInterestsText}>✏️ Edit</Text>
-            </TouchableOpacity>
-          </View>
-          {profile?.interests && profile.interests.length > 0 ? (
-            <View style={styles.interestsWrap}>
-              {profile.interests.map((i) => (
-                <View key={i} style={styles.interestChip}>
-                  <Text style={styles.interestChipText}>{i}</Text>
-                </View>
-              ))}
+        <FadeInView delay={0}>
+          <View style={[styles.interestsBox, { backgroundColor: theme.card, borderColor: theme.border }]}>
+            <View style={styles.interestsHeader}>
+              <Text style={[styles.interestsTitle, { color: theme.text }]}>💡 Interests</Text>
+              <AnimatedTouchable
+                onPress={openInterestsModal}
+                onPressIn={editInterestsPress.onPressIn}
+                onPressOut={editInterestsPress.onPressOut}
+                style={{ transform: [{ scale: editInterestsPress.scale }] }}
+              >
+                <Text style={styles.editInterestsText}>✏️ Edit</Text>
+              </AnimatedTouchable>
             </View>
-          ) : (
-            <Text style={[styles.interestsEmpty, { color: theme.subText }]}>
-              Add your interests to get smart mentor matches.
-            </Text>
-          )}
-        </View>
+            {profile?.interests && profile.interests.length > 0 ? (
+              <View style={styles.interestsWrap}>
+                {profile.interests.map((i) => (
+                  <View key={i} style={styles.interestChip}>
+                    <Text style={styles.interestChipText}>{i}</Text>
+                  </View>
+                ))}
+              </View>
+            ) : (
+              <Text style={[styles.interestsEmpty, { color: theme.subText }]}>
+                Add your interests to get smart mentor matches.
+              </Text>
+            )}
+          </View>
+        </FadeInView>
 
         {/* Anonymous Messages Toggle */}
-        <View style={[styles.interestsBox, { backgroundColor: theme.card, borderColor: theme.border, marginTop: 15 }]}>
-          <View style={styles.interestsHeader}>
-            <Text style={[styles.interestsTitle, { color: theme.text }]}>🕵️ Anonymous Messages</Text>
-            <Switch
-              value={!!profile?.allow_anonymous}
-              onValueChange={handleToggleAnonymous}
-              trackColor={{ false: '#cbd5e1', true: '#8b5cf6' }}
-              thumbColor={profile?.allow_anonymous ? '#ffffff' : '#f8fafc'}
-            />
+        <FadeInView delay={70}>
+          <View style={[styles.interestsBox, { backgroundColor: theme.card, borderColor: theme.border, marginTop: 15 }]}>
+            <View style={styles.interestsHeader}>
+              <Text style={[styles.interestsTitle, { color: theme.text }]}>🕵️ Anonymous Messages</Text>
+              <Switch
+                value={!!profile?.allow_anonymous}
+                onValueChange={handleToggleAnonymous}
+                trackColor={{ false: '#cbd5e1', true: '#8b5cf6' }}
+                thumbColor={profile?.allow_anonymous ? '#ffffff' : '#f8fafc'}
+              />
+            </View>
+            <Text style={[styles.interestsEmpty, { color: theme.subText }]}>
+              When ON, other students can send you anonymous messages. They won't see your name — only the text will appear in their Fun Zone → Anonymous tab.
+            </Text>
           </View>
-          <Text style={[styles.interestsEmpty, { color: theme.subText }]}>
-            When ON, other students can send you anonymous messages. They won't see your name — only the text will appear in their Fun Zone → Anonymous tab.
-          </Text>
-        </View>
+        </FadeInView>
 
         {/* Info Card */}
-        <View style={[styles.infoCard, { backgroundColor: theme.card, borderColor: theme.border }]}>
-          <Text style={[styles.infoLabel, { color: theme.subText }]}>🏛️ University</Text>
-          <Text style={[styles.infoValue, { color: theme.text }]}>{uniName} {uniShort ? `(${uniShort})` : ''}</Text>
+        <FadeInView delay={140}>
+          <View style={[styles.infoCard, { backgroundColor: theme.card, borderColor: theme.border }]}>
+            <Text style={[styles.infoLabel, { color: theme.subText }]}>🏛️ University</Text>
+            <Text style={[styles.infoValue, { color: theme.text }]}>{uniName} {uniShort ? `(${uniShort})` : ''}</Text>
 
-          <Text style={[styles.infoLabel, { color: theme.subText }]}>📚 Faculty / Department</Text>
-          <Text style={[styles.infoValue, { color: theme.text }]}>{dept}</Text>
+            <Text style={[styles.infoLabel, { color: theme.subText }]}>📚 Faculty / Department</Text>
+            <Text style={[styles.infoValue, { color: theme.text }]}>{dept}</Text>
 
-          <Text style={[styles.infoLabel, { color: theme.subText }]}>📧 Official Email</Text>
-          <Text style={[styles.infoValue, { color: theme.text }]}>{profile?.email}</Text>
+            <Text style={[styles.infoLabel, { color: theme.subText }]}>📧 Official Email</Text>
+            <Text style={[styles.infoValue, { color: theme.text }]}>{profile?.email}</Text>
 
-          {profile?.account_type === 'student' && (
-            <>
-              <Text style={[styles.infoLabel, { color: theme.subText }]}>🎓 Admission Year</Text>
-              <Text style={[styles.infoValue, { color: theme.text }]}>{profile?.admission_year || 'N/A'}</Text>
-            </>
-          )}
+            {profile?.account_type === 'student' && (
+              <>
+                <Text style={[styles.infoLabel, { color: theme.subText }]}>🎓 Admission Year</Text>
+                <Text style={[styles.infoValue, { color: theme.text }]}>{profile?.admission_year || 'N/A'}</Text>
+              </>
+            )}
 
-          {profile?.designation && (
-            <>
-              <Text style={[styles.infoLabel, { color: theme.subText }]}>👨‍🏫 Designation</Text>
-              <Text style={[styles.infoValue, { color: theme.text }]}>{profile.designation}</Text>
-            </>
-          )}
-        </View>
+            {profile?.designation && (
+              <>
+                <Text style={[styles.infoLabel, { color: theme.subText }]}>👨‍🏫 Designation</Text>
+                <Text style={[styles.infoValue, { color: theme.text }]}>{profile.designation}</Text>
+              </>
+            )}
+          </View>
+        </FadeInView>
       </ScrollView>
 
       {/* Interests Modal */}
@@ -325,35 +393,36 @@ export default function ProfileScreen({ navigation }) {
                 {INTERESTS.map((int) => {
                   const isSelected = selectedInterests.includes(int);
                   return (
-                    <TouchableOpacity
+                    <InterestChip
                       key={int}
-                      style={[styles.interestOption, isSelected && styles.interestOptionActive]}
+                      label={int}
+                      isSelected={isSelected}
                       onPress={() => toggleInterest(int)}
-                    >
-                      <Text style={[styles.interestOptionText, isSelected && { color: '#fff' }]}>
-                        {int}
-                      </Text>
-                    </TouchableOpacity>
+                    />
                   );
                 })}
               </View>
             </ScrollView>
 
             <View style={styles.modalActions}>
-              <TouchableOpacity
-                style={styles.cancelBtn}
+              <AnimatedTouchable
+                style={[styles.cancelBtn, { transform: [{ scale: cancelPress.scale }] }]}
                 onPress={() => setInterestsModalVisible(false)}
+                onPressIn={cancelPress.onPressIn}
+                onPressOut={cancelPress.onPressOut}
                 disabled={savingInterests}
               >
                 <Text style={styles.cancelBtnText}>Cancel</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={styles.saveBtn}
+              </AnimatedTouchable>
+              <AnimatedTouchable
+                style={[styles.saveBtn, { transform: [{ scale: savePress.scale }] }]}
                 onPress={saveInterests}
+                onPressIn={savePress.onPressIn}
+                onPressOut={savePress.onPressOut}
                 disabled={savingInterests}
               >
                 {savingInterests ? <ActivityIndicator color="#fff" /> : <Text style={styles.saveBtnText}>Save ({selectedInterests.length}/8)</Text>}
-              </TouchableOpacity>
+              </AnimatedTouchable>
             </View>
           </View>
         </View>

@@ -7,6 +7,7 @@ import { useFocusEffect } from '@react-navigation/native';
 import { supabase } from '../lib/supabase';
 import { calculateAcademicStatus } from '../lib/academicStatus';
 import { useSettings } from '../lib/SettingsContext';
+import { AnimatedCard } from '../lib/AnimatedCard';
 
 export default function HomeScreen({ navigation }) {
   const [profile, setProfile] = useState(null);
@@ -81,13 +82,14 @@ export default function HomeScreen({ navigation }) {
         </View>
 
         {/* Profile Card */}
-        <TouchableOpacity 
+        <AnimatedCard
           style={[
             styles.profileCard, 
             { backgroundColor: theme.card, borderWidth: darkMode ? 1 : 0, borderColor: theme.border }
           ]}
           activeOpacity={0.85}
           onPress={() => navigation.navigate('Profile')}
+          delay={0}
         >
           {profile?.avatar_url ? (
             <Image source={{ uri: profile.avatar_url }} style={styles.avatarImage} />
@@ -129,17 +131,18 @@ export default function HomeScreen({ navigation }) {
             <Text style={styles.pointsHint}>🏆 {profile?.points || 0} pts</Text>
             <Text style={styles.tapHint}>{t('tapProfile')}</Text>
           </View>
-        </TouchableOpacity>
+        </AnimatedCard>
 
         {/* Moderation Panel Button */}
         {isAdmin && (
-          <TouchableOpacity
+          <AnimatedCard
             style={styles.moderationBanner}
             onPress={() => navigation.navigate('ModerationDashboard')}
+            delay={80}
           >
             <Text style={styles.moderationBannerTitle}>🛡️ {t('moderation')}</Text>
             <Text style={styles.moderationBannerSub}>{t('moderationSub')}</Text>
-          </TouchableOpacity>
+          </AnimatedCard>
         )}
 
         {/* Anti-Ragging Safety Banner */}
@@ -152,9 +155,10 @@ export default function HomeScreen({ navigation }) {
 
         <View style={styles.gridContainer}>
           {/* 1. Mentorship */}
-          <TouchableOpacity
+          <AnimatedCard
             style={[styles.card, { backgroundColor: darkMode ? '#1e293b' : '#eff6ff' }]}
             onPress={() => navigation.navigate('MentorList')}
+            delay={0}
           >
             <Text style={styles.cardIcon}>🤝</Text>
             <Text style={[styles.cardTitle, { color: theme.text }]}>
@@ -163,97 +167,106 @@ export default function HomeScreen({ navigation }) {
             <Text style={[styles.cardSubtitle, { color: theme.subText }]}>
               {effectiveRole === 'senior' ? 'Mentor juniors' : effectiveRole === 'teacher' ? 'Connect with all' : 'Connect with seniors'}
             </Text>
-          </TouchableOpacity>
+          </AnimatedCard>
 
           {/* 2. Connections */}
-          <TouchableOpacity
+          <AnimatedCard
             style={[styles.card, { backgroundColor: darkMode ? '#1e293b' : '#f3e8ff' }]}
             onPress={() => navigation.navigate('Connections')}
+            delay={60}
           >
             <Text style={styles.cardIcon}>🧑‍🤝‍🧑</Text>
             <Text style={[styles.cardTitle, { color: theme.text }]}>{t('connections')}</Text>
             <Text style={[styles.cardSubtitle, { color: theme.subText }]}>View accepted buddies</Text>
-          </TouchableOpacity>
+          </AnimatedCard>
 
           {/* 3. Resources */}
-          <TouchableOpacity
+          <AnimatedCard
             style={[styles.card, { backgroundColor: darkMode ? '#1e293b' : '#f0fdf4' }]}
             onPress={() => navigation.navigate('Resources')}
+            delay={120}
           >
             <Text style={styles.cardIcon}>📚</Text>
             <Text style={[styles.cardTitle, { color: theme.text }]}>{t('resources')}</Text>
             <Text style={[styles.cardSubtitle, { color: theme.subText }]}>Notes & questions</Text>
-          </TouchableOpacity>
+          </AnimatedCard>
 
           {/* 4. Q&A Board */}
-          <TouchableOpacity
+          <AnimatedCard
             style={[styles.card, { backgroundColor: darkMode ? '#1e293b' : '#fef2f2' }]}
             onPress={() => navigation.navigate('QABoard')}
+            delay={180}
           >
             <Text style={styles.cardIcon}>💬</Text>
             <Text style={[styles.cardTitle, { color: theme.text }]}>{t('qaBoard')}</Text>
             <Text style={[styles.cardSubtitle, { color: theme.subText }]}>Ask the community</Text>
-          </TouchableOpacity>
+          </AnimatedCard>
 
           {/* 5. Events */}
-          <TouchableOpacity
+          <AnimatedCard
             style={[styles.card, { backgroundColor: darkMode ? '#1e293b' : '#fffbeb' }]}
             onPress={() => navigation.navigate('Events')}
+            delay={240}
           >
             <Text style={styles.cardIcon}>📅</Text>
             <Text style={[styles.cardTitle, { color: theme.text }]}>{t('events')}</Text>
             <Text style={[styles.cardSubtitle, { color: theme.subText }]}>Campus activities</Text>
-          </TouchableOpacity>
+          </AnimatedCard>
 
           {/* 6. Clubs & Societies */}
-          <TouchableOpacity
+          <AnimatedCard
             style={[styles.card, { backgroundColor: darkMode ? '#1e293b' : '#f0f9ff' }]}
             onPress={() => navigation.navigate('Clubs')}
+            delay={300}
           >
             <Text style={styles.cardIcon}>🏛️</Text>
             <Text style={[styles.cardTitle, { color: theme.text }]}>{t('clubs')}</Text>
             <Text style={[styles.cardSubtitle, { color: theme.subText }]}>Associations & membership</Text>
-          </TouchableOpacity>
+          </AnimatedCard>
 
           {/* 7. Weekly Quiz */}
-          <TouchableOpacity
+          <AnimatedCard
             style={[styles.card, { backgroundColor: darkMode ? '#1e293b' : '#ede9fe' }]}
             onPress={() => navigation.navigate('Quiz')}
+            delay={360}
           >
             <Text style={styles.cardIcon}>🧠</Text>
             <Text style={[styles.cardTitle, { color: theme.text }]}>Weekly Quiz</Text>
             <Text style={[styles.cardSubtitle, { color: theme.subText }]}>Test your knowledge</Text>
-          </TouchableOpacity>
+          </AnimatedCard>
 
           {/* 8. Study Rooms */}
-          <TouchableOpacity
+          <AnimatedCard
             style={[styles.card, { backgroundColor: darkMode ? '#1e293b' : '#ecfeff' }]}
             onPress={() => navigation.navigate('StudyRooms')}
+            delay={420}
           >
             <Text style={styles.cardIcon}>📚</Text>
             <Text style={[styles.cardTitle, { color: theme.text }]}>Study Rooms</Text>
             <Text style={[styles.cardSubtitle, { color: theme.subText }]}>Join group study chats</Text>
-          </TouchableOpacity>
+          </AnimatedCard>
 
           {/* 9. Random Chat */}
-          <TouchableOpacity
+          <AnimatedCard
             style={[styles.card, { backgroundColor: darkMode ? '#1e293b' : '#fce7f3' }]}
             onPress={() => navigation.navigate('RandomChat')}
+            delay={480}
           >
             <Text style={styles.cardIcon}>🎲</Text>
             <Text style={[styles.cardTitle, { color: theme.text }]}>Random Chat</Text>
             <Text style={[styles.cardSubtitle, { color: theme.subText }]}>Meet a random stranger</Text>
-          </TouchableOpacity>
+          </AnimatedCard>
 
           {/* 10. Fun Zone */}
-          <TouchableOpacity
+          <AnimatedCard
             style={[styles.card, { backgroundColor: darkMode ? '#1e293b' : '#fff7ed' }]}
             onPress={() => navigation.navigate('FunZone')}
+            delay={540}
           >
             <Text style={styles.cardIcon}>🎉</Text>
             <Text style={[styles.cardTitle, { color: theme.text }]}>Fun Zone</Text>
             <Text style={[styles.cardSubtitle, { color: theme.subText }]}>Memes & anonymous</Text>
-          </TouchableOpacity>
+          </AnimatedCard>
         </View>
       </ScrollView>
     </SafeAreaView>

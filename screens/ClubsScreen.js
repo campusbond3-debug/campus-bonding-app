@@ -1,10 +1,92 @@
 import React, { useState } from 'react';
 import { 
   StyleSheet, Text, View, SafeAreaView, FlatList, TouchableOpacity, 
-  Alert, ActivityIndicator, Platform, TextInput 
+  Alert, ActivityIndicator, Platform, TextInput, Animated 
 } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import { supabase } from '../lib/supabase';
+import { usePressAnimation } from '../lib/AnimatedCard';
+
+const AnimatedTouchable = Animated.createAnimatedComponent(TouchableOpacity);
+
+/** Club card — extracted to safely host hooks for Approve / Reject / tap */
+function ClubCard({ item, isSuperAdmin, processingId, onTap, onApprove, onReject }) {
+  const cardPress = usePressAnimation(0.98);
+  const approvePress = usePressAnimation(0.95);
+  const rejectPress = usePressAnimation(0.95);
+
+  const uni = item.university?.short_name || item.university?.name || '';
+  const isPending = item.status === 'pending_approval';
+  const isRejected = item.status === 'rejected';
+
+  return (
+    <Animated.View style={[styles.card, { transform: [{ scale: cardPress.scale }] }]}>
+      <TouchableOpacity
+        activeOpacity={0.85}
+        onPress={onTap}
+        onPressIn={cardPress.onPressIn}
+        onPressOut={cardPress.onPressOut}
+      >
+        <View style={styles.cardHeader}>
+          <View style={styles.iconBadge}>
+            <Text style={styles.iconText}>🏛️</Text>
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.name}>{item.name}</Text>
+            <Text style={styles.category}>📌 {item.category}</Text>
+            {uni ? <Text style={styles.uniText}>🏫 {uni}</Text> : null}
+          </View>
+          {isPending && (
+            <View style={styles.pendingBadge}>
+              <Text style={styles.pendingBadgeText}>⏳ Pending</Text>
+            </View>
+          )}
+          {isRejected && (
+            <View style={styles.rejectedBadge}>
+              <Text style={styles.rejectedBadgeText}>❌ Rejected</Text>
+            </View>
+          )}
+        </View>
+        {item.description ? (
+          <Text style={styles.desc} numberOfLines={2}>{item.description}</Text>
+        ) : null}
+      </TouchableOpacity>
+
+      {isSuperAdmin && isPending && (
+        <View style={styles.approvalRow}>
+          <AnimatedTouchable
+            style={[styles.rejectBtn, { transform: [{ scale: rejectPress.scale }] }]}
+            onPress={onReject}
+            onPressIn={rejectPress.onPressIn}
+            onPressOut={rejectPress.onPressOut}
+            activeOpacity={0.9}
+            disabled={processingId === item.id}
+          >
+            <Text style={styles.rejectBtnText}>Reject</Text>
+          </AnimatedTouchable>
+          <AnimatedTouchable
+            style={[styles.approveBtn, { transform: [{ scale: approvePress.scale }] }]}
+            onPress={onApprove}
+            onPressIn={approvePress.onPressIn}
+            onPressOut={approvePress.onPressOut}
+            activeOpacity={0.9}
+            disabled={processingId === item.id}
+          >
+            {processingId === item.id ? (
+              <ActivityIndicator size="small" color="#fff" />
+            ) : (
+              <Text style={styles.approveBtnText}>Approve</Text>
+            )}
+          </AnimatedTouchable>
+        </View>
+      )}
+
+      {!isPending && (
+        <Text style={styles.viewMore}>Tap to view details & members →</Text>
+      )}
+    </Animated.View>
+  );
+}
 
 export default function ClubsScreen({ navigation }) {
   const [clubs, setClubs] = useState([]);
@@ -14,6 +96,12 @@ export default function ClubsScreen({ navigation }) {
   const [activeTab, setActiveTab] = useState('approved'); // 'approved' | 'pending'
   const [search, setSearch] = useState('');
   const [processingId, setProcessingId] = useState(null);
+
+  // press scales
+  const backPress = usePressAnimation(0.92);
+  const addPress = usePressAnimation(0.93);
+  const pendingTabPress = usePressAnimation(0.96);
+  const approvedTabPress = usePressAnimation(0.96);
 
   useFocusEffect(
     React.useCallback(() => {
@@ -120,87 +208,44 @@ export default function ClubsScreen({ navigation }) {
       return c.name.toLowerCase().includes(q) || c.category.toLowerCase().includes(q);
     });
 
-  const renderClub = ({ item }) => {
-    const uni = item.university?.short_name || item.university?.name || '';
-    const isPending = item.status === 'pending_approval';
-    const isRejected = item.status === 'rejected';
-
-    return (
-      <View style={styles.card}>
-        <TouchableOpacity
-          activeOpacity={0.85}
-          onPress={() => {
-            if (item.status === 'approved' || isSuperAdmin) {
-              navigation.navigate('ClubDetails', { club: item });
-            }
-          }}
-        >
-          <View style={styles.cardHeader}>
-            <View style={styles.iconBadge}>
-              <Text style={styles.iconText}>🏛️</Text>
-            </View>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.name}>{item.name}</Text>
-              <Text style={styles.category}>📌 {item.category}</Text>
-              {uni ? <Text style={styles.uniText}>🏫 {uni}</Text> : null}
-            </View>
-            {isPending && (
-              <View style={styles.pendingBadge}>
-                <Text style={styles.pendingBadgeText}>⏳ Pending</Text>
-              </View>
-            )}
-            {isRejected && (
-              <View style={styles.rejectedBadge}>
-                <Text style={styles.rejectedBadgeText}>❌ Rejected</Text>
-              </View>
-            )}
-          </View>
-          {item.description ? (
-            <Text style={styles.desc} numberOfLines={2}>{item.description}</Text>
-          ) : null}
-        </TouchableOpacity>
-
-        {isSuperAdmin && isPending && (
-          <View style={styles.approvalRow}>
-            <TouchableOpacity
-              style={styles.rejectBtn}
-              onPress={() => handleReject(item.id)}
-              disabled={processingId === item.id}
-            >
-              <Text style={styles.rejectBtnText}>Reject</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={styles.approveBtn}
-              onPress={() => handleApprove(item.id)}
-              disabled={processingId === item.id}
-            >
-              {processingId === item.id ? (
-                <ActivityIndicator size="small" color="#fff" />
-              ) : (
-                <Text style={styles.approveBtnText}>Approve</Text>
-              )}
-            </TouchableOpacity>
-          </View>
-        )}
-
-        {!isPending && (
-          <Text style={styles.viewMore}>Tap to view details & members →</Text>
-        )}
-      </View>
-    );
-  };
+  const renderClub = ({ item }) => (
+    <ClubCard
+      item={item}
+      isSuperAdmin={isSuperAdmin}
+      processingId={processingId}
+      onTap={() => {
+        if (item.status === 'approved' || isSuperAdmin) {
+          navigation.navigate('ClubDetails', { club: item });
+        }
+      }}
+      onApprove={() => handleApprove(item.id)}
+      onReject={() => handleReject(item.id)}
+    />
+  );
 
   return (
     <SafeAreaView style={styles.container}>
       <View style={styles.header}>
-        <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backBtn}>
+        <AnimatedTouchable
+          onPress={() => navigation.goBack()}
+          onPressIn={backPress.onPressIn}
+          onPressOut={backPress.onPressOut}
+          style={[styles.backBtn, { transform: [{ scale: backPress.scale }] }]}
+          activeOpacity={0.9}
+        >
           <Text style={styles.backBtnText}>← Back</Text>
-        </TouchableOpacity>
+        </AnimatedTouchable>
         <Text style={styles.headerTitle}>Clubs & Societies</Text>
         {isAdmin ? (
-          <TouchableOpacity onPress={() => navigation.navigate('CreateClub')} style={styles.addBtn}>
+          <AnimatedTouchable
+            onPress={() => navigation.navigate('CreateClub')}
+            onPressIn={addPress.onPressIn}
+            onPressOut={addPress.onPressOut}
+            style={[styles.addBtn, { transform: [{ scale: addPress.scale }] }]}
+            activeOpacity={0.9}
+          >
             <Text style={styles.addBtnText}>+ Add</Text>
-          </TouchableOpacity>
+          </AnimatedTouchable>
         ) : (
           <View style={{ width: 55 }} />
         )}
@@ -209,22 +254,28 @@ export default function ClubsScreen({ navigation }) {
       {/* Super Admin Pending Tab */}
       {isSuperAdmin && (
         <View style={styles.tabRow}>
-          <TouchableOpacity
-            style={[styles.tabBtn, activeTab === 'pending' && styles.tabBtnActive]}
+          <AnimatedTouchable
+            style={[styles.tabBtn, activeTab === 'pending' && styles.tabBtnActive, { transform: [{ scale: pendingTabPress.scale }] }]}
             onPress={() => setActiveTab('pending')}
+            onPressIn={pendingTabPress.onPressIn}
+            onPressOut={pendingTabPress.onPressOut}
+            activeOpacity={0.9}
           >
             <Text style={[styles.tabText, activeTab === 'pending' && styles.tabTextActive]}>
               ⏳ Pending ({clubs.filter(c => c.status === 'pending_approval').length})
             </Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            style={[styles.tabBtn, activeTab === 'approved' && styles.tabBtnActive]}
+          </AnimatedTouchable>
+          <AnimatedTouchable
+            style={[styles.tabBtn, activeTab === 'approved' && styles.tabBtnActive, { transform: [{ scale: approvedTabPress.scale }] }]}
             onPress={() => setActiveTab('approved')}
+            onPressIn={approvedTabPress.onPressIn}
+            onPressOut={approvedTabPress.onPressOut}
+            activeOpacity={0.9}
           >
             <Text style={[styles.tabText, activeTab === 'approved' && styles.tabTextActive]}>
               ✅ All Clubs
             </Text>
-          </TouchableOpacity>
+          </AnimatedTouchable>
         </View>
       )}
 

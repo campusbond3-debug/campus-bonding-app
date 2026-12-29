@@ -1,11 +1,135 @@
 import React, { useState } from 'react';
 import { 
   StyleSheet, Text, View, SafeAreaView, FlatList, TouchableOpacity, 
-  Alert, ActivityIndicator, Platform, Modal 
+  Alert, ActivityIndicator, Platform, Modal, Animated 
 } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import { supabase } from '../lib/supabase';
 import { calculateAcademicStatus } from '../lib/academicStatus';
+import { usePressAnimation } from '../lib/AnimatedCard';
+
+const AnimatedTouchable = Animated.createAnimatedComponent(TouchableOpacity);
+
+/** Event card — extract to safely host hooks for its 4 buttons */
+function EventCard({ item, currentUserId, myStatus, counts, onToggleRsvp, onShowAttendees, onDelete }) {
+  const rsvpGoingPress = usePressAnimation(0.95);
+  const rsvpInterestedPress = usePressAnimation(0.95);
+  const attendeesPress = usePressAnimation(0.95);
+  const deletePress = usePressAnimation(0.85);
+
+  const creator = item.creator || {};
+  const status = calculateAcademicStatus(creator);
+  const creatorName = creator.full_name || creator.username || 'Admin';
+  const isMyEvent = item.creator_id === currentUserId;
+  const targetUniName = item.target_university?.short_name || item.target_university?.name || '';
+
+  return (
+    <View style={styles.card}>
+      <View style={styles.cardHeader}>
+        <View style={styles.dateBadge}>
+          <Text style={styles.dateText}>{item.event_date}</Text>
+        </View>
+        <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+          {item.target_faculty ? (
+            <View style={styles.facultyTag}>
+              <Text style={styles.facultyTagText}>📚 {item.target_faculty}</Text>
+            </View>
+          ) : (
+            <View style={styles.facultyTag}>
+              <Text style={styles.facultyTagText}>🏛️ All Faculties</Text>
+            </View>
+          )}
+          {isMyEvent && (
+            <AnimatedTouchable
+              onPress={onDelete}
+              onPressIn={deletePress.onPressIn}
+              onPressOut={deletePress.onPressOut}
+              style={{ transform: [{ scale: deletePress.scale }] }}
+              activeOpacity={0.85}
+            >
+              <Text style={{ fontSize: 18, marginLeft: 8 }}>🗑️</Text>
+            </AnimatedTouchable>
+          )}
+        </View>
+      </View>
+
+      <Text style={styles.title}>{item.title}</Text>
+
+      <View style={styles.infoRow}>
+        <Text style={styles.infoText}>⏰ {item.event_time || 'All Day'}</Text>
+        <Text style={styles.infoText}>📍 {item.location || 'TBA'}</Text>
+        {targetUniName ? <Text style={styles.infoText}>🏛️ {targetUniName}</Text> : null}
+      </View>
+
+      {item.description ? (
+        <Text style={styles.description} numberOfLines={3}>{item.description}</Text>
+      ) : null}
+
+      <View style={styles.creatorRow}>
+        <Text style={styles.creatorText}>Posted by: {creatorName}</Text>
+        <View style={[styles.badgeInline, { backgroundColor: status.badgeBg }]}>
+          <Text style={[styles.badgeInlineText, { color: status.badgeColor }]}>
+            {status.badgeLabel}
+          </Text>
+        </View>
+      </View>
+
+      <View style={styles.rsvpSection}>
+        <AnimatedTouchable
+          style={[
+            styles.rsvpBtn,
+            myStatus === 'going' && styles.rsvpBtnGoingActive,
+            { transform: [{ scale: rsvpGoingPress.scale }] }
+          ]}
+          onPress={() => onToggleRsvp('going')}
+          onPressIn={rsvpGoingPress.onPressIn}
+          onPressOut={rsvpGoingPress.onPressOut}
+          activeOpacity={0.9}
+        >
+          <Text style={[
+            styles.rsvpBtnText,
+            myStatus === 'going' && styles.rsvpBtnTextActive
+          ]}>
+            ✅ Going ({counts.going})
+          </Text>
+        </AnimatedTouchable>
+
+        <AnimatedTouchable
+          style={[
+            styles.rsvpBtn,
+            myStatus === 'interested' && styles.rsvpBtnInterestedActive,
+            { transform: [{ scale: rsvpInterestedPress.scale }] }
+          ]}
+          onPress={() => onToggleRsvp('interested')}
+          onPressIn={rsvpInterestedPress.onPressIn}
+          onPressOut={rsvpInterestedPress.onPressOut}
+          activeOpacity={0.9}
+        >
+          <Text style={[
+            styles.rsvpBtnText,
+            myStatus === 'interested' && styles.rsvpBtnTextActive
+          ]}>
+            👍 Interested ({counts.interested})
+          </Text>
+        </AnimatedTouchable>
+      </View>
+
+      {(counts.going + counts.interested) > 0 && (
+        <AnimatedTouchable
+          style={[styles.viewAttendeesBtn, { transform: [{ scale: attendeesPress.scale }] }]}
+          onPress={onShowAttendees}
+          onPressIn={attendeesPress.onPressIn}
+          onPressOut={attendeesPress.onPressOut}
+          activeOpacity={0.9}
+        >
+          <Text style={styles.viewAttendeesText}>
+            👥 View Attendees ({counts.going + counts.interested})
+          </Text>
+        </AnimatedTouchable>
+      )}
+    </View>
+  );
+}
 
 export default function EventsScreen({ navigation }) {
   const [events, setEvents] = useState([]);
@@ -20,6 +144,11 @@ export default function EventsScreen({ navigation }) {
   const [attendees, setAttendees] = useState([]);
   const [attendeesLoading, setAttendeesLoading] = useState(false);
   const [attendeeEventTitle, setAttendeeEventTitle] = useState('');
+
+  // press scales
+  const backPress = usePressAnimation(0.92);
+  const addPress = usePressAnimation(0.93);
+  const modalBackPress = usePressAnimation(0.92);
 
   useFocusEffect(
     React.useCallback(() => {
@@ -187,117 +316,41 @@ export default function EventsScreen({ navigation }) {
     ]);
   }
 
-  const renderEvent = ({ item }) => {
-    const creator = item.creator || {};
-    const status = calculateAcademicStatus(creator);
-    const creatorName = creator.full_name || creator.username || 'Admin';
-    const isMyEvent = item.creator_id === currentUserId;
-    const myStatus = myRsvps[item.id];
-    const counts = rsvpCounts[item.id] || { going: 0, interested: 0 };
-    const targetUniName = item.target_university?.short_name || item.target_university?.name || '';
-
-    return (
-      <View style={styles.card}>
-        <View style={styles.cardHeader}>
-          <View style={styles.dateBadge}>
-            <Text style={styles.dateText}>{item.event_date}</Text>
-          </View>
-          <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-            {item.target_faculty ? (
-              <View style={styles.facultyTag}>
-                <Text style={styles.facultyTagText}>📚 {item.target_faculty}</Text>
-              </View>
-            ) : (
-              <View style={styles.facultyTag}>
-                <Text style={styles.facultyTagText}>🏛️ All Faculties</Text>
-              </View>
-            )}
-            {isMyEvent && (
-              <TouchableOpacity onPress={() => handleDelete(item.id)}>
-                <Text style={{ fontSize: 18, marginLeft: 8 }}>🗑️</Text>
-              </TouchableOpacity>
-            )}
-          </View>
-        </View>
-
-        <Text style={styles.title}>{item.title}</Text>
-
-        <View style={styles.infoRow}>
-          <Text style={styles.infoText}>⏰ {item.event_time || 'All Day'}</Text>
-          <Text style={styles.infoText}>📍 {item.location || 'TBA'}</Text>
-          {targetUniName ? <Text style={styles.infoText}>🏛️ {targetUniName}</Text> : null}
-        </View>
-
-        {item.description ? (
-          <Text style={styles.description} numberOfLines={3}>{item.description}</Text>
-        ) : null}
-
-        <View style={styles.creatorRow}>
-          <Text style={styles.creatorText}>Posted by: {creatorName}</Text>
-          <View style={[styles.badgeInline, { backgroundColor: status.badgeBg }]}>
-            <Text style={[styles.badgeInlineText, { color: status.badgeColor }]}>
-              {status.badgeLabel}
-            </Text>
-          </View>
-        </View>
-
-        <View style={styles.rsvpSection}>
-          <TouchableOpacity
-            style={[
-              styles.rsvpBtn,
-              myStatus === 'going' && styles.rsvpBtnGoingActive
-            ]}
-            onPress={() => toggleRsvp(item.id, 'going')}
-          >
-            <Text style={[
-              styles.rsvpBtnText,
-              myStatus === 'going' && styles.rsvpBtnTextActive
-            ]}>
-              ✅ Going ({counts.going})
-            </Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={[
-              styles.rsvpBtn,
-              myStatus === 'interested' && styles.rsvpBtnInterestedActive
-            ]}
-            onPress={() => toggleRsvp(item.id, 'interested')}
-          >
-            <Text style={[
-              styles.rsvpBtnText,
-              myStatus === 'interested' && styles.rsvpBtnTextActive
-            ]}>
-              👍 Interested ({counts.interested})
-            </Text>
-          </TouchableOpacity>
-        </View>
-
-        {(counts.going + counts.interested) > 0 && (
-          <TouchableOpacity
-            style={styles.viewAttendeesBtn}
-            onPress={() => showAttendees(item)}
-          >
-            <Text style={styles.viewAttendeesText}>
-              👥 View Attendees ({counts.going + counts.interested})
-            </Text>
-          </TouchableOpacity>
-        )}
-      </View>
-    );
-  };
+  const renderEvent = ({ item }) => (
+    <EventCard
+      item={item}
+      currentUserId={currentUserId}
+      myStatus={myRsvps[item.id]}
+      counts={rsvpCounts[item.id] || { going: 0, interested: 0 }}
+      onToggleRsvp={(status) => toggleRsvp(item.id, status)}
+      onShowAttendees={() => showAttendees(item)}
+      onDelete={() => handleDelete(item.id)}
+    />
+  );
 
   return (
     <SafeAreaView style={styles.container}>
       <View style={styles.header}>
-        <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backBtn}>
+        <AnimatedTouchable
+          onPress={() => navigation.goBack()}
+          onPressIn={backPress.onPressIn}
+          onPressOut={backPress.onPressOut}
+          style={[styles.backBtn, { transform: [{ scale: backPress.scale }] }]}
+          activeOpacity={0.9}
+        >
           <Text style={styles.backBtnText}>← Back</Text>
-        </TouchableOpacity>
+        </AnimatedTouchable>
         <Text style={styles.headerTitle}>Campus Events</Text>
         {isModerator ? (
-          <TouchableOpacity onPress={() => navigation.navigate('CreateEvent')} style={styles.addBtn}>
+          <AnimatedTouchable
+            onPress={() => navigation.navigate('CreateEvent')}
+            onPressIn={addPress.onPressIn}
+            onPressOut={addPress.onPressOut}
+            style={[styles.addBtn, { transform: [{ scale: addPress.scale }] }]}
+            activeOpacity={0.9}
+          >
             <Text style={styles.addBtnText}>+ Post</Text>
-          </TouchableOpacity>
+          </AnimatedTouchable>
         ) : (
           <View style={{ width: 60 }} />
         )}
@@ -330,9 +383,15 @@ export default function EventsScreen({ navigation }) {
       >
         <SafeAreaView style={{ flex: 1, backgroundColor: '#f8fafc' }}>
           <View style={styles.modalHeader}>
-            <TouchableOpacity onPress={() => setAttendeeModalVisible(false)}>
+            <AnimatedTouchable
+              onPress={() => setAttendeeModalVisible(false)}
+              onPressIn={modalBackPress.onPressIn}
+              onPressOut={modalBackPress.onPressOut}
+              style={{ transform: [{ scale: modalBackPress.scale }] }}
+              activeOpacity={0.9}
+            >
               <Text style={styles.backBtnText}>← Back</Text>
-            </TouchableOpacity>
+            </AnimatedTouchable>
             <Text style={styles.modalTitle} numberOfLines={1}>{attendeeEventTitle}</Text>
             <View style={{ width: 50 }} />
           </View>

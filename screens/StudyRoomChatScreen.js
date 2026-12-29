@@ -1,14 +1,71 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   StyleSheet, Text, View, SafeAreaView, FlatList, TouchableOpacity, TextInput,
-  ActivityIndicator, Alert, Platform, KeyboardAvoidingView, Image
+  ActivityIndicator, Alert, Platform, KeyboardAvoidingView, Image, Animated
 } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import { supabase } from '../lib/supabase';
 import { calculateAcademicStatus } from '../lib/academicStatus';
 import { useSettings } from '../lib/SettingsContext';
+import { usePressAnimation } from '../lib/AnimatedCard';
+
+const AnimatedTouchable = Animated.createAnimatedComponent(TouchableOpacity);
 
 const SENDER_FIELDS = `id, full_name, username, avatar_url, role, account_type, academic_badge, is_admin, is_super_admin, admission_year, degree_duration_years, semester_duration_months`;
+
+/** Study Room মেসেজ বাবল — fade + slide-up + long-press */
+function StudyMessageBubble({ item, isMine, onLongPress }) {
+  const opacity = useRef(new Animated.Value(0)).current;
+  const translateY = useRef(new Animated.Value(10)).current;
+  const started = useRef(false);
+
+  useEffect(() => {
+    if (started.current) return;
+    started.current = true;
+    Animated.parallel([
+      Animated.timing(opacity, { toValue: 1, duration: 220, useNativeDriver: true }),
+      Animated.timing(translateY, { toValue: 0, duration: 220, useNativeDriver: true }),
+    ]).start();
+  }, [opacity, translateY]);
+
+  const s = item.sender || {};
+  const badge = calculateAcademicStatus(s);
+  const displayName = s.full_name || s.username || 'User';
+  const firstLetter = displayName.charAt(0).toUpperCase();
+
+  return (
+    <Animated.View style={{ opacity, transform: [{ translateY }] }}>
+      <TouchableOpacity
+        activeOpacity={0.85}
+        onLongPress={onLongPress}
+        style={[styles.msgRow, isMine && { flexDirection: 'row-reverse' }]}
+      >
+        {!isMine && (
+          <View style={styles.avatarWrap}>
+            {s.avatar_url ? (
+              <Image source={{ uri: s.avatar_url }} style={styles.avatarImg} />
+            ) : (
+              <View style={styles.avatarFallback}><Text style={styles.avatarText}>{firstLetter}</Text></View>
+            )}
+          </View>
+        )}
+        <View style={[styles.msgBubble, isMine ? styles.msgMine : styles.msgTheirs]}>
+          {!isMine && (
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', marginBottom: 4 }}>
+              <Text style={[styles.senderName, isMine ? { color: '#fff' } : { color: '#1e293b' }]}>{displayName}</Text>
+              {s.is_super_admin && <View style={styles.tagAdmin}><Text style={styles.tagAdminText}>👑</Text></View>}
+              {!s.is_super_admin && s.is_admin && <View style={styles.tagMod}><Text style={styles.tagModText}>🛡️</Text></View>}
+              <View style={[styles.tagBadge, { backgroundColor: badge.badgeBg }]}>
+                <Text style={[styles.tagBadgeText, { color: badge.badgeColor }]}>{badge.badgeLabel}</Text>
+              </View>
+            </View>
+          )}
+          <Text style={[styles.msgText, isMine ? { color: '#fff' } : { color: '#1e293b' }]}>{item.content}</Text>
+        </View>
+      </TouchableOpacity>
+    </Animated.View>
+  );
+}
 
 export default function StudyRoomChatScreen({ route, navigation }) {
   const { roomId, roomName } = route.params;
@@ -27,6 +84,15 @@ export default function StudyRoomChatScreen({ route, navigation }) {
   const flatListRef = useRef(null);
   const profileCacheRef = useRef({});
   const channelRef = useRef(null);
+
+  // press scales
+  const backPress = usePressAnimation(0.92);
+  const membersPress = usePressAnimation(0.92);
+  const sendPress = usePressAnimation(0.93);
+  const joinPress = usePressAnimation(0.95);
+  const cancelRequestPress = usePressAnimation(0.92);
+  const leavePress = usePressAnimation(0.93);
+  const deleteRoomPress = usePressAnimation(0.93);
 
   useFocusEffect(useCallback(() => { init(); return () => cleanup(); }, []));
 
@@ -244,9 +310,15 @@ export default function StudyRoomChatScreen({ route, navigation }) {
     return (
       <SafeAreaView style={[styles.container, { backgroundColor: theme.background }]}>
         <View style={[styles.header, { backgroundColor: theme.headerBg, borderBottomColor: theme.border }]}>
-          <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backBtn}>
+          <AnimatedTouchable
+            onPress={() => navigation.goBack()}
+            onPressIn={backPress.onPressIn}
+            onPressOut={backPress.onPressOut}
+            style={[styles.backBtn, { transform: [{ scale: backPress.scale }] }]}
+            activeOpacity={0.9}
+          >
             <Text style={styles.backBtnText}>← Back</Text>
-          </TouchableOpacity>
+          </AnimatedTouchable>
           <Text style={[styles.headerTitle, { color: theme.text }]} numberOfLines={1}>{roomName}</Text>
           <View style={{ width: 50 }} />
         </View>
@@ -263,19 +335,28 @@ export default function StudyRoomChatScreen({ route, navigation }) {
           </Text>
 
           {!isPending && (
-            <TouchableOpacity
-              style={[styles.joinBtn, isFull && { backgroundColor: '#94a3b8' }]}
+            <AnimatedTouchable
+              style={[styles.joinBtn, isFull && { backgroundColor: '#94a3b8' }, { transform: [{ scale: joinPress.scale }] }]}
               onPress={requestJoin}
+              onPressIn={joinPress.onPressIn}
+              onPressOut={joinPress.onPressOut}
+              activeOpacity={0.9}
               disabled={isFull}
             >
               <Text style={styles.joinBtnText}>{isFull ? 'Room Full' : '✉️ Request to Join'}</Text>
-            </TouchableOpacity>
+            </AnimatedTouchable>
           )}
 
           {isPending && (
-            <TouchableOpacity onPress={cancelMyRequest} style={{ marginTop: 10, padding: 10 }}>
+            <AnimatedTouchable
+              onPress={cancelMyRequest}
+              onPressIn={cancelRequestPress.onPressIn}
+              onPressOut={cancelRequestPress.onPressOut}
+              style={{ marginTop: 10, padding: 10, transform: [{ scale: cancelRequestPress.scale }] }}
+              activeOpacity={0.9}
+            >
               <Text style={{ color: '#dc2626', fontWeight: 'bold' }}>Cancel Request</Text>
-            </TouchableOpacity>
+            </AnimatedTouchable>
           )}
 
           {isFull && !isPending && (
@@ -288,53 +369,37 @@ export default function StudyRoomChatScreen({ route, navigation }) {
 
   const renderMessage = ({ item }) => {
     const isMine = item.sender_id === currentUserId;
-    const s = item.sender || {};
-    const badge = calculateAcademicStatus(s);
-    const displayName = s.full_name || s.username || 'User';
-    const firstLetter = displayName.charAt(0).toUpperCase();
-
     return (
-      <TouchableOpacity
-        activeOpacity={0.85}
+      <StudyMessageBubble
+        item={item}
+        isMine={isMine}
         onLongPress={() => handleLongPress(item)}
-        style={[styles.msgRow, isMine && { flexDirection: 'row-reverse' }]}
-      >
-        {!isMine && (
-          <View style={styles.avatarWrap}>
-            {s.avatar_url ? (
-              <Image source={{ uri: s.avatar_url }} style={styles.avatarImg} />
-            ) : (
-              <View style={styles.avatarFallback}><Text style={styles.avatarText}>{firstLetter}</Text></View>
-            )}
-          </View>
-        )}
-        <View style={[styles.msgBubble, isMine ? styles.msgMine : styles.msgTheirs]}>
-          {!isMine && (
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', marginBottom: 4 }}>
-              <Text style={[styles.senderName, isMine ? { color: '#fff' } : { color: '#1e293b' }]}>{displayName}</Text>
-              {s.is_super_admin && <View style={styles.tagAdmin}><Text style={styles.tagAdminText}>👑</Text></View>}
-              {!s.is_super_admin && s.is_admin && <View style={styles.tagMod}><Text style={styles.tagModText}>🛡️</Text></View>}
-              <View style={[styles.tagBadge, { backgroundColor: badge.badgeBg }]}>
-                <Text style={[styles.tagBadgeText, { color: badge.badgeColor }]}>{badge.badgeLabel}</Text>
-              </View>
-            </View>
-          )}
-          <Text style={[styles.msgText, isMine ? { color: '#fff' } : { color: '#1e293b' }]}>{item.content}</Text>
-        </View>
-      </TouchableOpacity>
+      />
     );
   };
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: theme.background }]}>
       <View style={[styles.header, { backgroundColor: theme.headerBg, borderBottomColor: theme.border }]}>
-        <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backBtn}>
+        <AnimatedTouchable
+          onPress={() => navigation.goBack()}
+          onPressIn={backPress.onPressIn}
+          onPressOut={backPress.onPressOut}
+          style={[styles.backBtn, { transform: [{ scale: backPress.scale }] }]}
+          activeOpacity={0.9}
+        >
           <Text style={styles.backBtnText}>← Back</Text>
-        </TouchableOpacity>
+        </AnimatedTouchable>
         <Text style={[styles.headerTitle, { color: theme.text }]} numberOfLines={1}>{roomName}</Text>
-        <TouchableOpacity onPress={() => navigation.navigate('StudyRoomMembers', { roomId, roomName, isOwner, isSuperAdmin })}>
+        <AnimatedTouchable
+          onPress={() => navigation.navigate('StudyRoomMembers', { roomId, roomName, isOwner, isSuperAdmin })}
+          onPressIn={membersPress.onPressIn}
+          onPressOut={membersPress.onPressOut}
+          style={{ transform: [{ scale: membersPress.scale }] }}
+          activeOpacity={0.9}
+        >
           <Text style={styles.membersBtnText}>👥 {memberCount}</Text>
-        </TouchableOpacity>
+        </AnimatedTouchable>
       </View>
 
       {room && (
@@ -372,21 +437,40 @@ export default function StudyRoomChatScreen({ route, navigation }) {
             onChangeText={setNewMsg}
             multiline
           />
-          <TouchableOpacity style={styles.sendBtn} onPress={handleSend} disabled={sending}>
+          <AnimatedTouchable
+            style={[styles.sendBtn, { transform: [{ scale: sendPress.scale }] }]}
+            onPress={handleSend}
+            onPressIn={sendPress.onPressIn}
+            onPressOut={sendPress.onPressOut}
+            activeOpacity={0.9}
+            disabled={sending}
+          >
             <Text style={styles.sendBtnText}>{sending ? '...' : 'Send'}</Text>
-          </TouchableOpacity>
+          </AnimatedTouchable>
         </View>
       </KeyboardAvoidingView>
 
       <View style={[styles.roomActions, { backgroundColor: theme.headerBg, borderTopColor: theme.border }]}>
         {isOwner || isSuperAdmin ? (
-          <TouchableOpacity style={styles.deleteRoomBtn} onPress={handleDeleteRoom}>
+          <AnimatedTouchable
+            style={[styles.deleteRoomBtn, { transform: [{ scale: deleteRoomPress.scale }] }]}
+            onPress={handleDeleteRoom}
+            onPressIn={deleteRoomPress.onPressIn}
+            onPressOut={deleteRoomPress.onPressOut}
+            activeOpacity={0.9}
+          >
             <Text style={styles.deleteRoomBtnText}>🗑️ Delete Room</Text>
-          </TouchableOpacity>
+          </AnimatedTouchable>
         ) : (
-          <TouchableOpacity style={styles.leaveBtn} onPress={handleLeave}>
+          <AnimatedTouchable
+            style={[styles.leaveBtn, { transform: [{ scale: leavePress.scale }] }]}
+            onPress={handleLeave}
+            onPressIn={leavePress.onPressIn}
+            onPressOut={leavePress.onPressOut}
+            activeOpacity={0.9}
+          >
             <Text style={styles.leaveBtnText}>🚪 Leave Room</Text>
-          </TouchableOpacity>
+          </AnimatedTouchable>
         )}
       </View>
     </SafeAreaView>

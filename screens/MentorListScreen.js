@@ -1,12 +1,92 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { 
   StyleSheet, Text, View, SafeAreaView, FlatList, TouchableOpacity, 
-  Alert, ActivityIndicator, TextInput, Modal, Platform, ScrollView, Image 
+  Alert, ActivityIndicator, TextInput, Modal, Platform, ScrollView, Image, Animated 
 } from 'react-native';
 import { supabase } from '../lib/supabase';
 import { calculateAcademicStatus, getEffectiveRole } from '../lib/academicStatus';
 import { useSettings } from '../lib/SettingsContext';
 import { calculateCompatibility } from '../lib/interests';
+import { usePressAnimation } from '../lib/AnimatedCard';
+
+const AnimatedTouchable = Animated.createAnimatedComponent(TouchableOpacity);
+
+/** Individual user row — extracted to safely use hook for Connect button */
+function UserCard({ item, theme, darkMode, isRequesting, onConnect }) {
+  const connectPress = usePressAnimation(0.94);
+  const status = calculateAcademicStatus(item);
+  const displayName = item.full_name || item.username || (item.email ? item.email.split('@')[0] : 'User');
+  const firstLetter = displayName.charAt(0).toUpperCase();
+  const compat = item._compat;
+
+  let avatarColor = '#10b981';
+  if (item.role === 'junior') avatarColor = '#3b82f6';
+  else if (item.role === 'teacher') avatarColor = '#f59e0b';
+
+  const uniShort = item.university?.short_name || item.university?.name || '';
+  const deptOrFaculty = item.department || item.faculty || '';
+
+  return (
+    <View style={[styles.mentorCard, { backgroundColor: theme.card, borderColor: theme.border, borderWidth: darkMode ? 1 : 0 }]}>
+      {item.avatar_url ? (
+        <Image source={{ uri: item.avatar_url }} style={styles.avatarImg} />
+      ) : (
+        <View style={[styles.avatar, { backgroundColor: avatarColor }]}>
+          <Text style={styles.avatarText}>{firstLetter}</Text>
+        </View>
+      )}
+
+      <View style={styles.infoContainer}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap' }}>
+          <Text style={[styles.name, { color: theme.text }]} numberOfLines={1}>{displayName}</Text>
+          {item.is_super_admin && (
+            <View style={styles.modTag}><Text style={styles.modTagText}>👑 Super Admin</Text></View>
+          )}
+          {!item.is_super_admin && item.is_admin && (
+            <View style={styles.modTag}><Text style={styles.modTagText}>🛡️ Moderator</Text></View>
+          )}
+        </View>
+
+        <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', marginTop: 4 }}>
+          <View style={[styles.badgeInline, { backgroundColor: status.badgeBg }]}>
+            <Text style={[styles.badgeInlineText, { color: status.badgeColor }]}>{status.badgeLabel}</Text>
+          </View>
+          <Text style={[styles.pointsText, { color: theme.subText }]}> ⭐ {item.points || 0} pts</Text>
+        </View>
+
+        {(uniShort || deptOrFaculty) ? (
+          <Text style={[styles.metaText, { color: theme.subText }]} numberOfLines={1}>
+            {uniShort ? `🏛️ ${uniShort}` : ''}{uniShort && deptOrFaculty ? ' • ' : ''}{deptOrFaculty ? `📚 ${deptOrFaculty}` : ''}
+          </Text>
+        ) : null}
+
+        {compat && (
+          <View style={styles.compatRow}>
+            <View style={styles.compatBadge}>
+              <Text style={styles.compatBadgeText}>✨ {compat.percent}% match</Text>
+            </View>
+            {compat.reasons.length > 0 && (
+              <Text style={[styles.compatReason, { color: theme.subText }]} numberOfLines={1}>
+                {compat.reasons[0]}
+              </Text>
+            )}
+          </View>
+        )}
+      </View>
+
+      <AnimatedTouchable
+        style={[styles.connectBtn, isRequesting && styles.connectBtnDisabled, { transform: [{ scale: connectPress.scale }] }]}
+        onPress={onConnect}
+        onPressIn={connectPress.onPressIn}
+        onPressOut={connectPress.onPressOut}
+        activeOpacity={0.9}
+        disabled={isRequesting}
+      >
+        <Text style={styles.connectBtnText}>{isRequesting ? 'Sending...' : 'Connect'}</Text>
+      </AnimatedTouchable>
+    </View>
+  );
+}
 
 export default function MentorListScreen({ navigation }) {
   const { theme, darkMode } = useSettings();
@@ -25,6 +105,16 @@ export default function MentorListScreen({ navigation }) {
   const [facultyModalVisible, setFacultyModalVisible] = useState(false);
 
   const [smartMode, setSmartMode] = useState(false);
+
+  // press scales
+  const backPress = usePressAnimation(0.92);
+  const smartTogglePress = usePressAnimation(0.94);
+  const uniFilterPress = usePressAnimation(0.94);
+  const facultyFilterPress = usePressAnimation(0.94);
+  const clearFilterPress = usePressAnimation(0.9);
+  const uniModalClosePress = usePressAnimation(0.92);
+  const facultyModalClosePress = usePressAnimation(0.92);
+  const resetPress = usePressAnimation(0.94);
 
   useEffect(() => {
     fetchUniversities();
@@ -152,84 +242,30 @@ export default function MentorListScreen({ navigation }) {
   }
 
   const renderUser = ({ item }) => {
-    const status = calculateAcademicStatus(item);
-    const displayName = item.full_name || item.username || (item.email ? item.email.split('@')[0] : 'User');
-    const firstLetter = displayName.charAt(0).toUpperCase();
     const isRequesting = requestingIds.includes(item.id);
-    const compat = item._compat;
-
-    let avatarColor = '#10b981';
-    if (item.role === 'junior') avatarColor = '#3b82f6';
-    else if (item.role === 'teacher') avatarColor = '#f59e0b';
-
-    const uniShort = item.university?.short_name || item.university?.name || '';
-    const deptOrFaculty = item.department || item.faculty || '';
-
     return (
-      <View style={[styles.mentorCard, { backgroundColor: theme.card, borderColor: theme.border, borderWidth: darkMode ? 1 : 0 }]}>
-        {item.avatar_url ? (
-          <Image source={{ uri: item.avatar_url }} style={styles.avatarImg} />
-        ) : (
-          <View style={[styles.avatar, { backgroundColor: avatarColor }]}>
-            <Text style={styles.avatarText}>{firstLetter}</Text>
-          </View>
-        )}
-
-        <View style={styles.infoContainer}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap' }}>
-            <Text style={[styles.name, { color: theme.text }]} numberOfLines={1}>{displayName}</Text>
-            {item.is_super_admin && (
-              <View style={styles.modTag}><Text style={styles.modTagText}>👑 Super Admin</Text></View>
-            )}
-            {!item.is_super_admin && item.is_admin && (
-              <View style={styles.modTag}><Text style={styles.modTagText}>🛡️ Moderator</Text></View>
-            )}
-          </View>
-
-          <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', marginTop: 4 }}>
-            <View style={[styles.badgeInline, { backgroundColor: status.badgeBg }]}>
-              <Text style={[styles.badgeInlineText, { color: status.badgeColor }]}>{status.badgeLabel}</Text>
-            </View>
-            <Text style={[styles.pointsText, { color: theme.subText }]}> ⭐ {item.points || 0} pts</Text>
-          </View>
-
-          {(uniShort || deptOrFaculty) ? (
-            <Text style={[styles.metaText, { color: theme.subText }]} numberOfLines={1}>
-              {uniShort ? `🏛️ ${uniShort}` : ''}{uniShort && deptOrFaculty ? ' • ' : ''}{deptOrFaculty ? `📚 ${deptOrFaculty}` : ''}
-            </Text>
-          ) : null}
-
-          {smartMode && compat && (
-            <View style={styles.compatRow}>
-              <View style={styles.compatBadge}>
-                <Text style={styles.compatBadgeText}>✨ {compat.percent}% match</Text>
-              </View>
-              {compat.reasons.length > 0 && (
-                <Text style={[styles.compatReason, { color: theme.subText }]} numberOfLines={1}>
-                  {compat.reasons[0]}
-                </Text>
-              )}
-            </View>
-          )}
-        </View>
-
-        <TouchableOpacity
-          style={[styles.connectBtn, isRequesting && styles.connectBtnDisabled]}
-          onPress={() => handleConnect(item.id)}
-          disabled={isRequesting}
-        >
-          <Text style={styles.connectBtnText}>{isRequesting ? 'Sending...' : 'Connect'}</Text>
-        </TouchableOpacity>
-      </View>
+      <UserCard
+        item={item}
+        theme={theme}
+        darkMode={darkMode}
+        isRequesting={isRequesting}
+        onConnect={() => handleConnect(item.id)}
+      />
     );
   };
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: theme.background }]}>
       <View style={[styles.header, { backgroundColor: theme.headerBg, borderBottomColor: theme.border }]}>
-        <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backBtn}>
+        <AnimatedTouchable
+          onPress={() => navigation.goBack()}
+          onPressIn={backPress.onPressIn}
+          onPressOut={backPress.onPressOut}
+          style={[styles.backBtn, { transform: [{ scale: backPress.scale }] }]}
+          activeOpacity={0.9}
+        >
           <Text style={styles.backBtnText}>← Back</Text>
-        </TouchableOpacity>
+        </AnimatedTouchable>
         <Text style={[styles.headerTitle, { color: theme.text }]}>{pageTitle}</Text>
         <View style={styles.headerRightSpace} />
       </View>
@@ -247,14 +283,17 @@ export default function MentorListScreen({ navigation }) {
 
       {/* Smart Match Toggle */}
       <View style={[styles.smartRow, { backgroundColor: theme.headerBg }]}>
-        <TouchableOpacity
-          style={[styles.smartToggle, smartMode && styles.smartToggleActive]}
+        <AnimatedTouchable
+          style={[styles.smartToggle, smartMode && styles.smartToggleActive, { transform: [{ scale: smartTogglePress.scale }] }]}
           onPress={() => setSmartMode(!smartMode)}
+          onPressIn={smartTogglePress.onPressIn}
+          onPressOut={smartTogglePress.onPressOut}
+          activeOpacity={0.9}
         >
           <Text style={[styles.smartToggleText, smartMode && { color: '#fff' }]}>
             ✨ Smart Match {smartMode ? 'ON' : 'OFF'}
           </Text>
-        </TouchableOpacity>
+        </AnimatedTouchable>
         {smartMode && (
           <Text style={[styles.smartHint, { color: theme.subText }]}>
             Sorted by compatibility
@@ -263,28 +302,40 @@ export default function MentorListScreen({ navigation }) {
       </View>
 
       <View style={[styles.filterBar, { backgroundColor: theme.headerBg, borderBottomColor: theme.border }]}>
-        <TouchableOpacity
-          style={[styles.filterBtn, { backgroundColor: theme.inputBg }, selectedUniId && styles.filterBtnActive]}
+        <AnimatedTouchable
+          style={[styles.filterBtn, { backgroundColor: theme.inputBg }, selectedUniId && styles.filterBtnActive, { transform: [{ scale: uniFilterPress.scale }] }]}
           onPress={() => setUniModalVisible(true)}
+          onPressIn={uniFilterPress.onPressIn}
+          onPressOut={uniFilterPress.onPressOut}
+          activeOpacity={0.9}
         >
           <Text style={[styles.filterBtnText, { color: theme.subText }, selectedUniId && styles.filterBtnTextActive]} numberOfLines={1}>
             🏛️ {uniButtonLabel}
           </Text>
-        </TouchableOpacity>
+        </AnimatedTouchable>
 
-        <TouchableOpacity
-          style={[styles.filterBtn, { backgroundColor: theme.inputBg }, selectedFaculty && styles.filterBtnActive]}
+        <AnimatedTouchable
+          style={[styles.filterBtn, { backgroundColor: theme.inputBg }, selectedFaculty && styles.filterBtnActive, { transform: [{ scale: facultyFilterPress.scale }] }]}
           onPress={() => setFacultyModalVisible(true)}
+          onPressIn={facultyFilterPress.onPressIn}
+          onPressOut={facultyFilterPress.onPressOut}
+          activeOpacity={0.9}
         >
           <Text style={[styles.filterBtnText, { color: theme.subText }, selectedFaculty && styles.filterBtnTextActive]} numberOfLines={1}>
             📚 {facultyButtonLabel}
           </Text>
-        </TouchableOpacity>
+        </AnimatedTouchable>
 
         {hasActiveFilters && (
-          <TouchableOpacity style={styles.clearBtn} onPress={clearFilters}>
+          <AnimatedTouchable
+            style={[styles.clearBtn, { transform: [{ scale: clearFilterPress.scale }] }]}
+            onPress={clearFilters}
+            onPressIn={clearFilterPress.onPressIn}
+            onPressOut={clearFilterPress.onPressOut}
+            activeOpacity={0.9}
+          >
             <Text style={styles.clearBtnText}>✕</Text>
-          </TouchableOpacity>
+          </AnimatedTouchable>
         )}
       </View>
 
@@ -307,17 +358,26 @@ export default function MentorListScreen({ navigation }) {
                   : 'No users found yet.'}
               </Text>
               {smartMode && (
-                <TouchableOpacity
-                  style={styles.resetBtn}
+                <AnimatedTouchable
+                  style={[styles.resetBtn, { transform: [{ scale: resetPress.scale }] }]}
                   onPress={() => { setSmartMode(false); clearFilters(); }}
+                  onPressIn={resetPress.onPressIn}
+                  onPressOut={resetPress.onPressOut}
+                  activeOpacity={0.9}
                 >
                   <Text style={styles.resetBtnText}>Show All Users</Text>
-                </TouchableOpacity>
+                </AnimatedTouchable>
               )}
               {!smartMode && hasActiveFilters && (
-                <TouchableOpacity style={styles.resetBtn} onPress={clearFilters}>
+                <AnimatedTouchable
+                  style={[styles.resetBtn, { transform: [{ scale: resetPress.scale }] }]}
+                  onPress={clearFilters}
+                  onPressIn={resetPress.onPressIn}
+                  onPressOut={resetPress.onPressOut}
+                  activeOpacity={0.9}
+                >
                   <Text style={styles.resetBtnText}>Reset Filters</Text>
-                </TouchableOpacity>
+                </AnimatedTouchable>
               )}
             </View>
           }
@@ -329,9 +389,15 @@ export default function MentorListScreen({ navigation }) {
         <SafeAreaView style={[styles.modalContainer, { backgroundColor: theme.background }]}>
           <View style={[styles.modalHeader, { borderBottomColor: theme.border }]}>
             <Text style={[styles.modalTitle, { color: theme.text }]}>Filter by University</Text>
-            <TouchableOpacity onPress={() => setUniModalVisible(false)}>
+            <AnimatedTouchable
+              onPress={() => setUniModalVisible(false)}
+              onPressIn={uniModalClosePress.onPressIn}
+              onPressOut={uniModalClosePress.onPressOut}
+              style={{ transform: [{ scale: uniModalClosePress.scale }] }}
+              activeOpacity={0.9}
+            >
               <Text style={styles.modalClose}>Close</Text>
-            </TouchableOpacity>
+            </AnimatedTouchable>
           </View>
           <ScrollView keyboardShouldPersistTaps="handled">
             <TouchableOpacity
@@ -360,9 +426,15 @@ export default function MentorListScreen({ navigation }) {
         <SafeAreaView style={[styles.modalContainer, { backgroundColor: theme.background }]}>
           <View style={[styles.modalHeader, { borderBottomColor: theme.border }]}>
             <Text style={[styles.modalTitle, { color: theme.text }]}>Filter by Faculty</Text>
-            <TouchableOpacity onPress={() => setFacultyModalVisible(false)}>
+            <AnimatedTouchable
+              onPress={() => setFacultyModalVisible(false)}
+              onPressIn={facultyModalClosePress.onPressIn}
+              onPressOut={facultyModalClosePress.onPressOut}
+              style={{ transform: [{ scale: facultyModalClosePress.scale }] }}
+              activeOpacity={0.9}
+            >
               <Text style={styles.modalClose}>Close</Text>
-            </TouchableOpacity>
+            </AnimatedTouchable>
           </View>
           <ScrollView keyboardShouldPersistTaps="handled">
             <TouchableOpacity

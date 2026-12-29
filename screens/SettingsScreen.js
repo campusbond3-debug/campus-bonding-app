@@ -5,6 +5,7 @@ import {
 } from 'react-native';
 import { supabase } from '../lib/supabase';
 import { useSettings } from '../lib/SettingsContext';
+import { AnimatedCard } from '../lib/AnimatedCard';
 
 export default function SettingsScreen({ navigation }) {
   const { darkMode, toggleDarkMode, language, setLanguage, t, theme } = useSettings();
@@ -37,31 +38,34 @@ export default function SettingsScreen({ navigation }) {
       <ScrollView contentContainerStyle={{ padding: 20 }}>
         <Text style={[styles.sectionTitle, { color: theme.subText }]}>{t('accountSection')}</Text>
 
-        <TouchableOpacity
+        <AnimatedCard
           style={[styles.rowCard, { backgroundColor: theme.card, borderColor: theme.border }]}
           onPress={() => navigation.navigate('Profile')}
+          delay={0}
         >
           <Text style={[styles.rowTitle, { color: theme.text }]}>👤 {t('profile')}</Text>
           <Text style={styles.arrow}>→</Text>
-        </TouchableOpacity>
+        </AnimatedCard>
 
-        <TouchableOpacity
+        <AnimatedCard
           style={[styles.rowCard, { backgroundColor: theme.card, borderColor: theme.border }]}
           onPress={() => navigation.navigate('ForgotPassword')}
+          delay={60}
         >
           <Text style={[styles.rowTitle, { color: theme.text }]}>🔑 {t('changePassword')}</Text>
           <Text style={styles.arrow}>→</Text>
-        </TouchableOpacity>
+        </AnimatedCard>
 
         <Text style={[styles.sectionTitle, { color: theme.subText, marginTop: 25 }]}>COMMUNITY</Text>
 
-        <TouchableOpacity
+        <AnimatedCard
           style={[styles.rowCard, { backgroundColor: theme.card, borderColor: theme.border }]}
           onPress={() => navigation.navigate('Leaderboard')}
+          delay={120}
         >
           <Text style={[styles.rowTitle, { color: theme.text }]}>🏆 Leaderboard</Text>
           <Text style={styles.arrow}>→</Text>
-        </TouchableOpacity>
+        </AnimatedCard>
 
         <Text style={[styles.sectionTitle, { color: theme.subText, marginTop: 25 }]}>{t('preferences')}</Text>
 
@@ -96,9 +100,14 @@ export default function SettingsScreen({ navigation }) {
         </View>
 
         {/* Logout */}
-        <TouchableOpacity style={styles.logoutBtn} onPress={handleLogout}>
+        <AnimatedCard
+          style={styles.logoutBtn}
+          onPress={handleLogout}
+          delay={180}
+          activeOpacity={0.9}
+        >
           <Text style={styles.logoutBtnText}>🚪 {t('logout')}</Text>
-        </TouchableOpacity>
+        </AnimatedCard>
       </ScrollView>
     </SafeAreaView>
   );

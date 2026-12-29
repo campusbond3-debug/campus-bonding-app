@@ -1,11 +1,124 @@
 import React, { useState, useCallback, useMemo } from 'react';
 import {
   StyleSheet, Text, View, SafeAreaView, FlatList, TouchableOpacity,
-  TextInput, ActivityIndicator, Alert, Platform, RefreshControl, ScrollView
+  TextInput, ActivityIndicator, Alert, Platform, RefreshControl, ScrollView, Animated
 } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import { supabase } from '../lib/supabase';
 import { useSettings } from '../lib/SettingsContext';
+import { usePressAnimation } from '../lib/AnimatedCard';
+
+const AnimatedTouchable = Animated.createAnimatedComponent(TouchableOpacity);
+
+/** Study Room card — extracted to safely host hooks for its buttons */
+function RoomCard({ item, currentUserId, cancellingId, theme, onPress, onCancelRequest }) {
+  const cardPress = usePressAnimation(0.98);
+  const cancelPress = usePressAnimation(0.95);
+
+  const isOwner = item.owner_id === currentUserId;
+  const isMember = item.my_status === 'approved';
+  const isPending = item.my_status === 'pending';
+  const isFull = item.member_count >= item.max_members;
+  const unread = item.unread_count || 0;
+
+  let badgeText = null;
+  let badgeStyle = null;
+  if (isOwner) { badgeText = '👑 Owner'; badgeStyle = styles.badgeOwner; }
+  else if (isMember) { badgeText = '✅ Member'; badgeStyle = styles.badgeMember; }
+  else if (isPending) { badgeText = '⏳ Pending'; badgeStyle = styles.badgePending; }
+
+  return (
+    <Animated.View
+      style={[
+        styles.card,
+        { backgroundColor: theme.card, borderColor: theme.border },
+        { transform: [{ scale: cardPress.scale }] }
+      ]}
+    >
+      <TouchableOpacity
+        activeOpacity={0.85}
+        onPress={onPress}
+        onPressIn={cardPress.onPressIn}
+        onPressOut={cardPress.onPressOut}
+      >
+        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+          <View style={{ flex: 1 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap' }}>
+              <Text style={[styles.roomName, { color: theme.text }]}>{item.name}</Text>
+              {unread > 0 && isMember && (
+                <View style={styles.unreadBadge}>
+                  <Text style={styles.unreadBadgeText}>{unread > 99 ? '99+' : unread}</Text>
+                </View>
+              )}
+            </View>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', marginTop: 4 }}>
+              {item.course_code ? (
+                <View style={styles.courseTag}><Text style={styles.courseTagText}>📘 {item.course_code}</Text></View>
+              ) : null}
+              {item.department ? (
+                <View style={styles.deptTag}><Text style={styles.deptTagText}>📚 {item.department}</Text></View>
+              ) : null}
+              {item.university_name ? (
+                <View style={styles.uniTag}><Text style={styles.uniTagText}>🏛️ {item.university_name}</Text></View>
+              ) : (
+                <View style={styles.globalTag}><Text style={styles.globalTagText}>🌍 Global</Text></View>
+              )}
+            </View>
+          </View>
+          {badgeText && (
+            <View style={badgeStyle}><Text style={styles.badgeText}>{badgeText}</Text></View>
+          )}
+        </View>
+
+        {item.description ? (
+          <Text style={[styles.desc, { color: theme.subText }]} numberOfLines={2}>{item.description}</Text>
+        ) : null}
+
+        <View style={styles.footerRow}>
+          <Text style={[styles.metaText, { color: theme.subText }]}>
+            👤 {item.owner_name}  •  👥 {item.member_count}/{item.max_members}
+          </Text>
+          {isFull && !isOwner && !isMember && (
+            <Text style={styles.fullTag}>FULL</Text>
+          )}
+        </View>
+      </TouchableOpacity>
+
+      {isPending && (
+        <AnimatedTouchable
+          style={[styles.cancelReqBtn, { transform: [{ scale: cancelPress.scale }] }]}
+          onPress={onCancelRequest}
+          onPressIn={cancelPress.onPressIn}
+          onPressOut={cancelPress.onPressOut}
+          activeOpacity={0.9}
+          disabled={cancellingId === item.id}
+        >
+          {cancellingId === item.id ? (
+            <ActivityIndicator size="small" color="#dc2626" />
+          ) : (
+            <Text style={styles.cancelReqBtnText}>✕ Cancel Request</Text>
+          )}
+        </AnimatedTouchable>
+      )}
+    </Animated.View>
+  );
+}
+
+/** Department filter chip (used inside ScrollView horizontal) */
+function DeptChip({ text, active, onPress }) {
+  const { scale, onPressIn, onPressOut } = usePressAnimation(0.95);
+  return (
+    <AnimatedTouchable
+      style={[styles.chip, active && styles.chipActive, { transform: [{ scale }] }]}
+      onPress={onPress}
+      onPressIn={onPressIn}
+      onPressOut={onPressOut}
+      activeOpacity={0.9}
+    >
+      <Text style={[styles.chipText, active && styles.chipTextActive]}>{text}</Text>
+    </AnimatedTouchable>
+  );
+}
 
 export default function StudyRoomsScreen({ navigation }) {
   const { theme } = useSettings();
@@ -17,6 +130,14 @@ export default function StudyRoomsScreen({ navigation }) {
   const [activeTab, setActiveTab] = useState('mine');
   const [selectedDept, setSelectedDept] = useState(null);
   const [cancellingId, setCancellingId] = useState(null);
+
+  // press scales
+  const backPress = usePressAnimation(0.92);
+  const createPress = usePressAnimation(0.93);
+  const mineTabPress = usePressAnimation(0.96);
+  const globalTabPress = usePressAnimation(0.96);
+  const explorePress = usePressAnimation(0.94);
+  const clearFiltersPress = usePressAnimation(0.94);
 
   useFocusEffect(useCallback(() => { loadRooms(); }, []));
 
@@ -101,113 +222,65 @@ export default function StudyRoomsScreen({ navigation }) {
     );
   }
 
-  const renderRoom = ({ item }) => {
-    const isOwner = item.owner_id === currentUserId;
-    const isMember = item.my_status === 'approved';
-    const isPending = item.my_status === 'pending';
-    const isFull = item.member_count >= item.max_members;
-    const unread = item.unread_count || 0;
-
-    let badgeText = null;
-    let badgeStyle = null;
-    if (isOwner) { badgeText = '👑 Owner'; badgeStyle = styles.badgeOwner; }
-    else if (isMember) { badgeText = '✅ Member'; badgeStyle = styles.badgeMember; }
-    else if (isPending) { badgeText = '⏳ Pending'; badgeStyle = styles.badgePending; }
-
-    return (
-      <TouchableOpacity
-        style={[styles.card, { backgroundColor: theme.card, borderColor: theme.border }]}
-        onPress={() => navigation.navigate('StudyRoomChat', { roomId: item.id, roomName: item.name })}
-      >
-        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-          <View style={{ flex: 1 }}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap' }}>
-              <Text style={[styles.roomName, { color: theme.text }]}>{item.name}</Text>
-              {unread > 0 && isMember && (
-                <View style={styles.unreadBadge}>
-                  <Text style={styles.unreadBadgeText}>{unread > 99 ? '99+' : unread}</Text>
-                </View>
-              )}
-            </View>
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', marginTop: 4 }}>
-              {item.course_code ? (
-                <View style={styles.courseTag}><Text style={styles.courseTagText}>📘 {item.course_code}</Text></View>
-              ) : null}
-              {item.department ? (
-                <View style={styles.deptTag}><Text style={styles.deptTagText}>📚 {item.department}</Text></View>
-              ) : null}
-              {item.university_name ? (
-                <View style={styles.uniTag}><Text style={styles.uniTagText}>🏛️ {item.university_name}</Text></View>
-              ) : (
-                <View style={styles.globalTag}><Text style={styles.globalTagText}>🌍 Global</Text></View>
-              )}
-            </View>
-          </View>
-          {badgeText && (
-            <View style={badgeStyle}><Text style={styles.badgeText}>{badgeText}</Text></View>
-          )}
-        </View>
-
-        {item.description ? (
-          <Text style={[styles.desc, { color: theme.subText }]} numberOfLines={2}>{item.description}</Text>
-        ) : null}
-
-        <View style={styles.footerRow}>
-          <Text style={[styles.metaText, { color: theme.subText }]}>
-            👤 {item.owner_name}  •  👥 {item.member_count}/{item.max_members}
-          </Text>
-          {isFull && !isOwner && !isMember && (
-            <Text style={styles.fullTag}>FULL</Text>
-          )}
-        </View>
-
-        {isPending && (
-          <TouchableOpacity
-            style={styles.cancelReqBtn}
-            onPress={() => handleCancelRequest(item)}
-            disabled={cancellingId === item.id}
-          >
-            {cancellingId === item.id ? (
-              <ActivityIndicator size="small" color="#dc2626" />
-            ) : (
-              <Text style={styles.cancelReqBtnText}>✕ Cancel Request</Text>
-            )}
-          </TouchableOpacity>
-        )}
-      </TouchableOpacity>
-    );
-  };
+  const renderRoom = ({ item }) => (
+    <RoomCard
+      item={item}
+      currentUserId={currentUserId}
+      cancellingId={cancellingId}
+      theme={theme}
+      onPress={() => navigation.navigate('StudyRoomChat', { roomId: item.id, roomName: item.name })}
+      onCancelRequest={() => handleCancelRequest(item)}
+    />
+  );
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: theme.background }]}>
       <View style={[styles.header, { backgroundColor: theme.headerBg, borderBottomColor: theme.border }]}>
-        <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backBtn}>
+        <AnimatedTouchable
+          onPress={() => navigation.goBack()}
+          onPressIn={backPress.onPressIn}
+          onPressOut={backPress.onPressOut}
+          style={[styles.backBtn, { transform: [{ scale: backPress.scale }] }]}
+          activeOpacity={0.9}
+        >
           <Text style={styles.backBtnText}>← Back</Text>
-        </TouchableOpacity>
+        </AnimatedTouchable>
         <Text style={[styles.headerTitle, { color: theme.text }]}>📚 Study Rooms</Text>
-        <TouchableOpacity onPress={() => navigation.navigate('CreateStudyRoom')}>
+        <AnimatedTouchable
+          onPress={() => navigation.navigate('CreateStudyRoom')}
+          onPressIn={createPress.onPressIn}
+          onPressOut={createPress.onPressOut}
+          style={{ transform: [{ scale: createPress.scale }] }}
+          activeOpacity={0.9}
+        >
           <Text style={styles.addBtnText}>+ Create</Text>
-        </TouchableOpacity>
+        </AnimatedTouchable>
       </View>
 
       {/* Tabs */}
       <View style={[styles.tabRow, { backgroundColor: theme.headerBg, borderBottomColor: theme.border }]}>
-        <TouchableOpacity
-          style={[styles.tabBtn, activeTab === 'mine' && styles.tabBtnActive]}
+        <AnimatedTouchable
+          style={[styles.tabBtn, activeTab === 'mine' && styles.tabBtnActive, { transform: [{ scale: mineTabPress.scale }] }]}
           onPress={() => { setActiveTab('mine'); setSelectedDept(null); }}
+          onPressIn={mineTabPress.onPressIn}
+          onPressOut={mineTabPress.onPressOut}
+          activeOpacity={0.9}
         >
           <Text style={[styles.tabText, activeTab === 'mine' && styles.tabTextActive]}>
             🎓 My Rooms ({myRooms.length})
           </Text>
-        </TouchableOpacity>
-        <TouchableOpacity
-          style={[styles.tabBtn, activeTab === 'global' && styles.tabBtnActive]}
+        </AnimatedTouchable>
+        <AnimatedTouchable
+          style={[styles.tabBtn, activeTab === 'global' && styles.tabBtnActive, { transform: [{ scale: globalTabPress.scale }] }]}
           onPress={() => setActiveTab('global')}
+          onPressIn={globalTabPress.onPressIn}
+          onPressOut={globalTabPress.onPressOut}
+          activeOpacity={0.9}
         >
           <Text style={[styles.tabText, activeTab === 'global' && styles.tabTextActive]}>
             🌍 Global ({globalRooms.length})
           </Text>
-        </TouchableOpacity>
+        </AnimatedTouchable>
       </View>
 
       <View style={[styles.searchBox, { backgroundColor: theme.headerBg }]}>
@@ -225,22 +298,18 @@ export default function StudyRoomsScreen({ navigation }) {
       {activeTab === 'global' && globalDepartments.length > 0 && (
         <View style={[styles.chipsWrapper, { backgroundColor: theme.headerBg, borderBottomColor: theme.border }]}>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 15, paddingVertical: 8 }}>
-            <TouchableOpacity
-              style={[styles.chip, !selectedDept && styles.chipActive]}
+            <DeptChip
+              text="All Departments"
+              active={!selectedDept}
               onPress={() => setSelectedDept(null)}
-            >
-              <Text style={[styles.chipText, !selectedDept && styles.chipTextActive]}>All Departments</Text>
-            </TouchableOpacity>
+            />
             {globalDepartments.map((dept) => (
-              <TouchableOpacity
+              <DeptChip
                 key={dept}
-                style={[styles.chip, selectedDept === dept && styles.chipActive]}
+                text={`📚 ${dept}`}
+                active={selectedDept === dept}
                 onPress={() => setSelectedDept(dept)}
-              >
-                <Text style={[styles.chipText, selectedDept === dept && styles.chipTextActive]}>
-                  📚 {dept}
-                </Text>
-              </TouchableOpacity>
+              />
             ))}
           </ScrollView>
         </View>
@@ -268,20 +337,26 @@ export default function StudyRoomsScreen({ navigation }) {
                   : 'No rooms available to join yet.\nCreate the first one!'}
               </Text>
               {activeTab === 'mine' && !search && (
-                <TouchableOpacity
-                  style={styles.exploreBtn}
+                <AnimatedTouchable
+                  style={[styles.exploreBtn, { transform: [{ scale: explorePress.scale }] }]}
                   onPress={() => setActiveTab('global')}
+                  onPressIn={explorePress.onPressIn}
+                  onPressOut={explorePress.onPressOut}
+                  activeOpacity={0.9}
                 >
                   <Text style={styles.exploreBtnText}>Explore Global Rooms →</Text>
-                </TouchableOpacity>
+                </AnimatedTouchable>
               )}
               {activeTab === 'global' && (search || selectedDept) && (
-                <TouchableOpacity
-                  style={styles.exploreBtn}
+                <AnimatedTouchable
+                  style={[styles.exploreBtn, { transform: [{ scale: clearFiltersPress.scale }] }]}
                   onPress={() => { setSearch(''); setSelectedDept(null); }}
+                  onPressIn={clearFiltersPress.onPressIn}
+                  onPressOut={clearFiltersPress.onPressOut}
+                  activeOpacity={0.9}
                 >
                   <Text style={styles.exploreBtnText}>Clear Filters</Text>
-                </TouchableOpacity>
+                </AnimatedTouchable>
               )}
             </View>
           }

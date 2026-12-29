@@ -95,35 +95,49 @@ export default function FunZoneScreen({ navigation }) {
     Alert.alert('Post Options', '', buttons);
   }
 
+  // ===== Report (FIXED) =====
+  async function submitReport(sourceType, sourceId, details) {
+    try {
+      const rpc = sourceType === 'fun_post' ? 'report_fun_post' : 'report_anonymous_message';
+      const params = sourceType === 'fun_post'
+        ? { p_post_id: sourceId, p_reason: 'inappropriate', p_details: details }
+        : { p_message_id: sourceId, p_reason: 'harassment', p_details: details };
+      const { error } = await supabase.rpc(rpc, params);
+      if (error) throw error;
+      Alert.alert('Reported ✅', 'We will review this content shortly.');
+    } catch (e) {
+      Alert.alert('Report Failed', e.message || 'Unknown error');
+    }
+  }
+
   function promptReport(sourceType, sourceId) {
-    Alert.prompt
-      ? Alert.prompt(
-          'Report',
-          'Describe the issue (min 10 chars):',
-          async (details) => {
-            if (!details || details.trim().length < 10) return Alert.alert('Too short', 'Please write at least 10 characters.');
-            try {
-              const rpc = sourceType === 'fun_post' ? 'report_fun_post' : 'report_anonymous_message';
-              const params = sourceType === 'fun_post'
-                ? { p_post_id: sourceId, p_reason: 'inappropriate', p_details: details.trim() }
-                : { p_message_id: sourceId, p_reason: 'harassment', p_details: details.trim() };
-              const { error } = await supabase.rpc(rpc, params);
-              if (error) throw error;
-              Alert.alert('Reported ✅', 'We will review this content shortly.');
-            } catch (e) { Alert.alert('Error', e.message); }
+    // FIX: Alert.prompt Android-এও ফাংশন হিসেবে থাকে (no-op),
+    // তাই Platform.OS দিয়ে চেক করা হলো।
+    if (Platform.OS === 'ios' && Alert.prompt) {
+      Alert.prompt(
+        'Report',
+        'Describe the issue (min 10 chars):',
+        async (details) => {
+          if (!details || details.trim().length < 10) {
+            return Alert.alert('Too short', 'Please write at least 10 characters.');
           }
-        )
-      : (async () => {
-          try {
-            const rpc = sourceType === 'fun_post' ? 'report_fun_post' : 'report_anonymous_message';
-            const params = sourceType === 'fun_post'
-              ? { p_post_id: sourceId, p_reason: 'inappropriate', p_details: 'Reported via Android app' }
-              : { p_message_id: sourceId, p_reason: 'harassment', p_details: 'Reported via Android app' };
-            const { error } = await supabase.rpc(rpc, params);
-            if (error) throw error;
-            Alert.alert('Reported ✅', 'We will review this content shortly.');
-          } catch (e) { Alert.alert('Error', e.message); }
-        })();
+          await submitReport(sourceType, sourceId, details.trim());
+        }
+      );
+    } else {
+      Alert.alert(
+        'Report Content',
+        'Are you sure you want to report this content? Our moderators will review it.',
+        [
+          { text: 'Cancel', style: 'cancel' },
+          {
+            text: '⚠️ Report',
+            style: 'destructive',
+            onPress: () => submitReport(sourceType, sourceId, 'Reported from mobile app'),
+          },
+        ]
+      );
+    }
   }
 
   // ===== Anonymous =====

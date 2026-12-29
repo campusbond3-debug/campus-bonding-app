@@ -6,6 +6,8 @@ import {
 import { useFocusEffect } from '@react-navigation/native';
 import { supabase } from '../lib/supabase';
 
+const SAFETY_CATEGORIES = ['ragging', 'harassment', 'fake_account', 'abusive_content', 'other'];
+
 export default function ModerationDashboardScreen({ navigation }) {
   const [loading, setLoading] = useState(true);
   const [isSuperAdmin, setIsSuperAdmin] = useState(false);
@@ -37,7 +39,8 @@ export default function ModerationDashboardScreen({ navigation }) {
         return;
       }
 
-      setIsSuperAdmin(!!myProfile.is_super_admin);
+      const superAdmin = !!myProfile.is_super_admin;
+      setIsSuperAdmin(superAdmin);
 
       const { count: approvals } = await supabase
         .from('profiles')
@@ -45,10 +48,18 @@ export default function ModerationDashboardScreen({ navigation }) {
         .eq('is_approved', false)
         .in('account_type', ['teacher', 'ta']);
 
-      const { count: reports } = await supabase
+      // Super Admin সব pending রিপোর্ট গুনবে;
+      // Moderator শুধু Safety রিপোর্ট গুনবে (Fun Zone moderator-এর আওতায় নয়)
+      let reportsQuery = supabase
         .from('reports')
         .select('id', { count: 'exact', head: true })
         .eq('status', 'pending');
+
+      if (!superAdmin) {
+        reportsQuery = reportsQuery.in('category', SAFETY_CATEGORIES);
+      }
+
+      const { count: reports } = await reportsQuery;
 
       const { count: suspended } = await supabase
         .from('profiles')
@@ -129,17 +140,20 @@ export default function ModerationDashboardScreen({ navigation }) {
           <Text style={styles.actionArrow}>→</Text>
         </TouchableOpacity>
 
-        <TouchableOpacity 
-          style={[styles.actionCard, { borderColor: '#3b82f6', backgroundColor: '#eff6ff' }]}
-          onPress={() => navigation.navigate('AdminAnalytics')}
-        >
-          <Text style={styles.actionIcon}>📊</Text>
-          <View style={styles.actionTextContainer}>
-            <Text style={[styles.actionTitle, { color: '#1d4ed8' }]}>Analytics Dashboard</Text>
-            <Text style={styles.actionSubtitle}>Users, reports, clubs & events stats</Text>
-          </View>
-          <Text style={[styles.actionArrow, { color: '#1d4ed8' }]}>→</Text>
-        </TouchableOpacity>
+        {/* Analytics Dashboard — শুধু Super Admin */}
+        {isSuperAdmin && (
+          <TouchableOpacity 
+            style={[styles.actionCard, { borderColor: '#3b82f6', backgroundColor: '#eff6ff' }]}
+            onPress={() => navigation.navigate('AdminAnalytics')}
+          >
+            <Text style={styles.actionIcon}>📊</Text>
+            <View style={styles.actionTextContainer}>
+              <Text style={[styles.actionTitle, { color: '#1d4ed8' }]}>Analytics Dashboard</Text>
+              <Text style={styles.actionSubtitle}>Users, reports, clubs & events stats</Text>
+            </View>
+            <Text style={[styles.actionArrow, { color: '#1d4ed8' }]}>→</Text>
+          </TouchableOpacity>
+        )}
 
         {isSuperAdmin && (
           <TouchableOpacity 

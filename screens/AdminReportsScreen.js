@@ -14,12 +14,34 @@ export default function AdminReportsScreen({ navigation }) {
   const [loading, setLoading] = useState(true);
   const [showAll, setShowAll] = useState(false);
   const [reportTab, setReportTab] = useState('safety'); // 'safety' | 'funzone'
+  const [isSuperAdmin, setIsSuperAdmin] = useState(null); // null = checking
 
   useFocusEffect(
     React.useCallback(() => {
+      checkSuperAdmin();
       fetchReports();
     }, [showAll, reportTab])
   );
+
+  async function checkSuperAdmin() {
+    try {
+      const { data: { user } } = await supabase.auth.getUser();
+      if (!user) return setIsSuperAdmin(false);
+      const { data } = await supabase
+        .from('profiles')
+        .select('is_super_admin')
+        .eq('id', user.id)
+        .single();
+      const isSuper = !!data?.is_super_admin;
+      setIsSuperAdmin(isSuper);
+      // Moderator হলে Fun Zone ট্যাব থেকে সরে যাও
+      if (!isSuper && reportTab === 'funzone') {
+        setReportTab('safety');
+      }
+    } catch (_) {
+      setIsSuperAdmin(false);
+    }
+  }
 
   async function fetchReports() {
     try {
@@ -247,14 +269,16 @@ export default function AdminReportsScreen({ navigation }) {
             🚨 Safety Reports
           </Text>
         </TouchableOpacity>
-        <TouchableOpacity
-          style={[styles.tabBtn, reportTab === 'funzone' && styles.tabBtnActive]}
-          onPress={() => setReportTab('funzone')}
-        >
-          <Text style={[styles.tabText, reportTab === 'funzone' && styles.tabTextActive]}>
-            😂 Fun Zone Reports
-          </Text>
-        </TouchableOpacity>
+        {isSuperAdmin === true && (
+          <TouchableOpacity
+            style={[styles.tabBtn, reportTab === 'funzone' && styles.tabBtnActive]}
+            onPress={() => setReportTab('funzone')}
+          >
+            <Text style={[styles.tabText, reportTab === 'funzone' && styles.tabTextActive]}>
+              😂 Fun Zone Reports
+            </Text>
+          </TouchableOpacity>
+        )}
       </View>
 
       {loading ? (

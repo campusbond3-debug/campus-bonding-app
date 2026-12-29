@@ -11,6 +11,7 @@ import { calculateAcademicStatus } from '../lib/academicStatus';
 import { useSettings } from '../lib/SettingsContext';
 
 const WAIT_TIMEOUT_SEC = 300;
+const MESSAGE_POLL_MS = 1500; // ⚡ Poll fallback interval (Realtime ফাঁক পূরণে)
 
 export default function RandomChatScreen({ navigation }) {
   const { theme } = useSettings();
@@ -34,8 +35,10 @@ export default function RandomChatScreen({ navigation }) {
   const matchChannelRef = useRef(null);
   const pollRef = useRef(null);
   const statePollRef = useRef(null);
+  const msgPollRef = useRef(null); // ⚡ message poll fallback
   const signedCacheRef = useRef({});
   const waitTimerRef = useRef(null);
+  const currentUserIdRef = useRef(null); // ⚡ stale closure প্রতিরোধে
 
   useFocusEffect(useCallback(() => { init(); return () => cleanupAll(); }, []));
 
@@ -50,12 +53,14 @@ export default function RandomChatScreen({ navigation }) {
   function cleanupMatch() {
     if (matchChannelRef.current) { supabase.removeChannel(matchChannelRef.current); matchChannelRef.current = null; }
     if (statePollRef.current) { clearInterval(statePollRef.current); statePollRef.current = null; }
+    if (msgPollRef.current) { clearInterval(msgPollRef.current); msgPollRef.current = null; } // ⚡
   }
 
   async function init() {
     try {
       const { data: { user } } = await supabase.auth.getUser();
       if (!user) { navigation.goBack(); return; }
+      currentUserIdRef.current = user.id;
       setCurrentUserId(user.id);
       supabase.rpc('cleanup_random_matches').then(() => {}).catch(() => {});
       const { data: activeId } = await supabase.rpc('get_my_active_random_match');
@@ -79,8 +84,8 @@ export default function RandomChatScreen({ navigation }) {
   function subscribeQueue() {
     cleanupQueue();
     queueChannelRef.current = supabase
-      .channel(`random_queue_${currentUserId}`)
-      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'random_queue', filter: `user_id=eq.${currentUserId}` }, (payload) => {
+      .channel(`random_queue_${currentUserIdRef.current}`)
+      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'random_queue', filter: `user_id=eq.${currentUserIdRef.current}` }, (payload) => {
         const row = payload.new;
         if (row && row.status === 'matched' && row.match_id) {
           cleanupQueue();
@@ -91,7 +96,7 @@ export default function RandomChatScreen({ navigation }) {
 
     pollRef.current = setInterval(async () => {
       try {
-        const { data } = await supabase.from('random_queue').select('status, match_id').eq('user_id', currentUserId).maybeSingle();
+        const { data } = await supabase.from('random_queue').select('status, match_id').eq('user_id', currentUserIdRef.current).maybeSingle();
         if (data && data.status === 'matched' && data.match_id) {
           cleanupQueue();
           goToChat(data.match_id);
@@ -133,7 +138,7 @@ export default function RandomChatScreen({ navigation }) {
     await refreshMatchState(id);
     await loadMessages(id);
     subscribeMatch(id);
-    statePollRef.current = setInterval(() => refreshMatchState(id), 45000);
+    // ⚡ statePollRef এখন শুধু subscribeMatch-এ সেট হবে (duplicate interval বাগ ঠিক করা হলো)
   }
 
   async function refreshMatchState(id) {
@@ -158,13 +163,64 @@ export default function RandomChatScreen({ navigation }) {
     } catch (e) { console.log('messages error:', e.message); }
   }
 
+  // ⚡ Incoming real message merge + optimistic reconciliation
+  function mergeIncoming(prev, incoming) {
+    if (prev.some((m) => m.id === incoming.id)) return prev;
+    let next = [...prev];
+    // যদি নিজের পাঠানো optimistic message-এর সাথে মিলে, সেটি সরিয়ে আসলটি বসাই
+    if (incoming.sender_id === currentUserIdRef.current) {
+      const optIdx = next.findIndex(
+        (m) =>
+          m._optimistic &&
+          m.sender_id === incoming.sender_id &&
+          m.message_type === incoming.message_type &&
+          (incoming.message_type !== 'text' || m.content === incoming.content)
+      );
+      if (optIdx !== -1) next.splice(optIdx, 1);
+    }
+    next.push(incoming);
+    return next;
+  }
+
+  // ⚡ Lightweight poll: শুধু নতুন আসল মেসেজ এনে merge করে (real-time ফাঁক পূরণ)
+  async function syncLatestMessages(id) {
+    try {
+      const { data, error } = await supabase
+        .from('random_messages')
+        .select('*')
+        .eq('match_id', id)
+        .order('created_at', { ascending: false })
+        .limit(30);
+      if (error || !data || data.length === 0) return;
+
+      const latestAsc = [...data].reverse();
+
+      setMessages((prev) => {
+        const prevRealIds = new Set(prev.filter((m) => !m._optimistic).map((m) => m.id));
+        const newReals = latestAsc.filter((nm) => !prevRealIds.has(nm.id));
+        if (newReals.length === 0) return prev;
+
+        let next = prev;
+        for (const nm of newReals) {
+          next = mergeIncoming(next, nm);
+        }
+        // আসলগুলো created_at অনুযায়ী sort, optimistic শেষে
+        const opt = next.filter((m) => m._optimistic);
+        const real = next
+          .filter((m) => !m._optimistic)
+          .sort((a, b) => new Date(a.created_at) - new Date(b.created_at));
+        return [...real, ...opt];
+      });
+    } catch (e) {}
+  }
+
   function subscribeMatch(id) {
     cleanupMatch();
     matchChannelRef.current = supabase
       .channel(`random_match_${id}`)
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'random_messages', filter: `match_id=eq.${id}` }, (payload) => {
         const nm = payload.new;
-        setMessages((prev) => prev.some((m) => m.id === nm.id) ? prev : [...prev, nm]);
+        setMessages((prev) => mergeIncoming(prev, nm));
         setTimeout(() => flatListRef.current?.scrollToEnd({ animated: true }), 100);
       })
       .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'random_matches', filter: `id=eq.${id}` }, () => {
@@ -177,43 +233,78 @@ export default function RandomChatScreen({ navigation }) {
         Alert.alert('Chat deleted', 'This chat has been permanently deleted.');
       })
       .subscribe();
+
+    // ⚡ Match state poll (আগের মতো 45s)
     statePollRef.current = setInterval(() => refreshMatchState(id), 45000);
+
+    // ⚡ Message poll fallback (Realtime দেরি/মিস হলে ১.৫ সেকেন্ডে নতুন মেসেজ আসবে)
+    msgPollRef.current = setInterval(() => syncLatestMessages(id), MESSAGE_POLL_MS);
   }
 
-  // Signed URLs for images
+  // Signed URLs for images (⚡ optimized: শুধু নতুন image message-এর জন্য কল)
   useEffect(() => {
+    const pendingImgs = messages.filter(
+      (m) => m.message_type === 'image' && m.image_path && !signedCacheRef.current[m.image_path]
+    );
+    if (pendingImgs.length === 0) return;
+
     (async () => {
-      for (const m of messages) {
-        if (m.message_type === 'image' && m.image_path && !signedCacheRef.current[m.image_path]) {
-          try {
-            const { data } = await supabase.storage.from('random-chat').createSignedUrl(m.image_path, 60 * 60);
-            if (data?.signedUrl) {
-              signedCacheRef.current[m.image_path] = data.signedUrl;
-              setSignedUrls((prev) => ({ ...prev, [m.image_path]: data.signedUrl }));
-            }
-          } catch (e) {}
-        }
+      for (const m of pendingImgs) {
+        if (signedCacheRef.current[m.image_path]) continue;
+        try {
+          const { data } = await supabase.storage.from('random-chat').createSignedUrl(m.image_path, 60 * 60);
+          if (data?.signedUrl) {
+            signedCacheRef.current[m.image_path] = data.signedUrl;
+            setSignedUrls((prev) => ({ ...prev, [m.image_path]: data.signedUrl }));
+          }
+        } catch (e) {}
       }
     })();
   }, [messages]);
 
-  const myTextCount = messages.filter((m) => m.message_type === 'text' && m.sender_id === currentUserId).length;
+  const myTextCount = messages.filter(
+    (m) => m.message_type === 'text' && m.sender_id === currentUserId && !m._failed
+  ).length;
   const ended = matchState?.status === 'ended';
 
   async function handleSend() {
     if (!newMsg.trim() || !matchId || ended) return;
     if (newMsg.length > 2000) return Alert.alert('Too Long', 'Max 2000 characters');
-    setSending(true);
     const text = newMsg.trim();
+
+    // ⚡ OPTIMISTIC UI: সাথে সাথে নিজের মেসেজ UI-তে দেখাই
+    const tempId = `temp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const optimisticMsg = {
+      id: tempId,
+      match_id: matchId,
+      sender_id: currentUserIdRef.current || currentUserId,
+      content: text,
+      message_type: 'text',
+      created_at: new Date().toISOString(),
+      _optimistic: true,
+    };
+
     setNewMsg('');
+    setMessages((prev) => [...prev, optimisticMsg]);
+    setSending(true);
+    setTimeout(() => flatListRef.current?.scrollToEnd({ animated: true }), 50);
+
     try {
       const { error } = await supabase.rpc('send_random_message', { p_match_id: matchId, p_content: text });
       if (error) throw error;
+
+      // ⚡ RPC সফল হওয়ার সাথে সাথে real message টেনে optimistic-কে replace করি
+      // (Realtime ইভেন্টের অপেক্ষা না করে ~instant reconciliation)
+      syncLatestMessages(matchId);
     } catch (e) {
+      // ব্যর্থ হলে optimistic মেসেজ সরিয়ে ইনপুট ফিরিয়ে দিই
+      setMessages((prev) => prev.filter((m) => m.id !== tempId));
       Alert.alert('Error', e.message);
       setNewMsg(text);
       refreshMatchState(matchId);
-    } finally { setSending(false); }
+    } finally {
+      setSending(false);
+    }
   }
 
   async function handlePickImage() {
@@ -237,6 +328,8 @@ export default function RandomChatScreen({ navigation }) {
       uploadedPath = path;
       const { error: rpcErr } = await supabase.rpc('send_random_image_message', { p_match_id: matchId, p_image_path: path });
       if (rpcErr) throw rpcErr;
+      // ⚡ ইমেজ মেসেজও দ্রুত দেখাতে সাথে সাথে sync
+      syncLatestMessages(matchId);
     } catch (e) {
       if (uploadedPath) { try { await supabase.storage.from('random-chat').remove([uploadedPath]); } catch (_) {} }
       Alert.alert('Image Error', e.message);
@@ -327,7 +420,7 @@ export default function RandomChatScreen({ navigation }) {
       );
     }
     return (
-      <View style={[styles.msgRow, isMine && { flexDirection: 'row-reverse' }]}>
+      <View style={[styles.msgRow, isMine && { flexDirection: 'row-reverse' }, item._optimistic && { opacity: 0.65 }]}>
         <View style={[styles.msgBubble, isMine ? styles.msgMine : styles.msgTheirs]}>
           <Text style={[styles.msgText, isMine && { color: '#fff' }]}>{item.content}</Text>
         </View>

@@ -23,8 +23,8 @@ import { usePressAnimation } from '../lib/AnimatedCard';
 
 const AnimatedTouchable = Animated.createAnimatedComponent(TouchableOpacity);
 
-/** প্রতিটি মেসেজ বাবলের entrance (fade + slide-up) + press scale */
-function MessageBubble({ item, isMyMessage, onPress, onLongPress }) {
+/** Each message bubble: fade + slide-up entrance + press scale */
+function MessageBubble({ item, isMine, onPress, onLongPress }) {
   const opacity = useRef(new Animated.Value(0)).current;
   const translateY = useRef(new Animated.Value(10)).current;
   const started = useRef(false);
@@ -34,23 +34,15 @@ function MessageBubble({ item, isMyMessage, onPress, onLongPress }) {
     if (started.current) return;
     started.current = true;
     Animated.parallel([
-      Animated.timing(opacity, {
-        toValue: 1,
-        duration: 220,
-        useNativeDriver: true,
-      }),
-      Animated.timing(translateY, {
-        toValue: 0,
-        duration: 220,
-        useNativeDriver: true,
-      }),
+      Animated.timing(opacity, { toValue: 1, duration: 180, useNativeDriver: true }),
+      Animated.timing(translateY, { toValue: 0, duration: 180, useNativeDriver: true }),
     ]).start();
   }, [opacity, translateY]);
 
   const messageContent = item.image_url ? (
     <Image source={{ uri: item.image_url }} style={styles.chatImage} resizeMode="cover" />
   ) : (
-    <Text style={[styles.messageText, isMyMessage ? styles.myMessageText : styles.theirMessageText]}>
+    <Text style={[styles.messageText, isMine ? styles.myMessageText : styles.theirMessageText]}>
       {item.content}
     </Text>
   );
@@ -64,7 +56,7 @@ function MessageBubble({ item, isMyMessage, onPress, onLongPress }) {
       onPressOut={onPressOut}
       style={[
         item.image_url ? styles.imageBubble : styles.messageBubble, 
-        isMyMessage ? styles.myMessage : styles.theirMessage,
+        isMine ? styles.myMessage : styles.theirMessage,
         { opacity, transform: [{ translateY }, { scale }] }
       ]}
     >
@@ -89,17 +81,17 @@ export default function ChatScreen({ route, navigation }) {
   const [editingMessageId, setEditingMessageId] = useState(null);
 
   const flatListRef = useRef(null); 
+  const currentUserIdRef = useRef(null);
 
-  // press-scale hooks for buttons
   const backPress = usePressAnimation(0.92);
   const reportPress = usePressAnimation(0.92);
   const imageBtnPress = usePressAnimation(0.9);
   const sendBtnPress = usePressAnimation(0.93);
 
   const scrollToBottom = useCallback(() => {
-    setTimeout(() => {
+    requestAnimationFrame(() => {
       flatListRef.current?.scrollToEnd({ animated: true });
-    }, 100);
+    });
   }, []);
 
   useEffect(() => {
@@ -109,6 +101,7 @@ export default function ChatScreen({ route, navigation }) {
       const { data: { user } } = await supabase.auth.getUser();
       if (!user) return;
       setCurrentUserId(user.id);
+      currentUserIdRef.current = user.id;
 
       const { data, error } = await supabase
         .from('messages')
@@ -130,17 +123,47 @@ export default function ChatScreen({ route, navigation }) {
               (newMsg.sender_id === receiverId && newMsg.receiver_id === user.id)
             ) {
               setMessages(prev => {
-                if (prev.some(m => m.id === newMsg.id)) return prev;
+                // Dedup exact id OR already-reconciled _realId
+                if (prev.some(m => m.id === newMsg.id || m._realId === newMsg.id)) return prev;
+
+                // Reconcile optimistic message from me
+                if (newMsg.sender_id === user.id) {
+                  const optIdx = prev.findIndex(
+                    m => m._optimistic && !m._realId && m.sender_id === newMsg.sender_id &&
+                         // text: match content
+                         ((newMsg.content && m.content === newMsg.content) ||
+                          // image: match empty content + local uri
+                          (!newMsg.content && !m.content && m.image_url))
+                  );
+                  if (optIdx !== -1) {
+                    const next = [...prev];
+                    next[optIdx] = {
+                      ...next[optIdx],
+                      _realId: newMsg.id,
+                      _optimistic: false,
+                      created_at: newMsg.created_at,
+                      image_url: newMsg.image_url || next[optIdx].image_url,
+                    };
+                    return next;
+                  }
+                }
+
                 return [...prev, newMsg];
               });
               scrollToBottom();
             }
         })
         .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'messages' }, payload => {
-            setMessages(prev => prev.map(m => m.id === payload.new.id ? payload.new : m));
+            setMessages(prev => prev.map(m => {
+              if (m.id === payload.new.id || m._realId === payload.new.id) {
+                // preserve internal id to avoid row re-mount
+                return { ...m, ...payload.new, _realId: m._realId || payload.new.id, _editing: false };
+              }
+              return m;
+            }));
         })
         .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'messages' }, payload => {
-            setMessages(prev => prev.filter(m => m.id !== payload.old.id));
+            setMessages(prev => prev.filter(m => m.id !== payload.old.id && m._realId !== payload.old.id));
         })
         .subscribe();
     }
@@ -152,35 +175,93 @@ export default function ChatScreen({ route, navigation }) {
     };
   }, [receiverId, scrollToBottom]);
 
+  // ⚡ INSTANT OPTIMISTIC SEND (edit + new)
   async function handleSendMessage() {
-    if (newMessage.trim() === '') return;
-    
+    const text = newMessage.trim();
+    if (!text) return;
+
+    // ===== EDIT MODE =====
     if (editingMessageId) {
-      const { error } = await supabase
-        .from('messages')
-        .update({ content: newMessage.trim() })
-        .eq('id', editingMessageId);
-      
-      if (error) alert(error.message);
-      else {
-        setEditingMessageId(null);
-        setNewMessage('');
+      const oldMsg = messages.find(m => m.id === editingMessageId || m._realId === editingMessageId);
+      if (!oldMsg) return;
+
+      // Optimistic update
+      setMessages(prev => prev.map(m =>
+        (m.id === editingMessageId || m._realId === editingMessageId)
+          ? { ...m, content: text, _editing: true }
+          : m
+      ));
+      setEditingMessageId(null);
+      setNewMessage('');
+
+      try {
+        const { error } = await supabase
+          .from('messages')
+          .update({ content: text })
+          .eq('id', oldMsg._realId || oldMsg.id);
+        if (error) throw error;
+        setMessages(prev => prev.map(m =>
+          (m.id === oldMsg.id) ? { ...m, _editing: false } : m
+        ));
+      } catch (e) {
+        // rollback
+        setMessages(prev => prev.map(m =>
+          (m.id === oldMsg.id) ? { ...m, content: oldMsg.content, _editing: false } : m
+        ));
+        setNewMessage(text);
+        setEditingMessageId(oldMsg.id);
+        Alert.alert('Error', e.message);
       }
-    } else {
-      const messageData = {
-        sender_id: currentUserId,
-        receiver_id: receiverId,
-        content: newMessage.trim(),
-        image_url: null 
-      };
-      setNewMessage(''); 
-      
-      const { error } = await supabase.from('messages').insert([messageData]);
-      if (error) alert("Error sending message: " + error.message);
-      else scrollToBottom();
+      return;
+    }
+
+    // ===== NEW MESSAGE =====
+    if (!currentUserIdRef.current) return;
+    if (text.length > 2000) return Alert.alert('Too Long', 'Max 2000 characters');
+
+    const tempId = `temp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const optimisticMsg = {
+      id: tempId,
+      sender_id: currentUserIdRef.current,
+      receiver_id: receiverId,
+      content: text,
+      image_url: null,
+      created_at: new Date().toISOString(),
+      _optimistic: true,
+    };
+
+    setNewMessage('');
+    setMessages(prev => [...prev, optimisticMsg]);
+    scrollToBottom();
+
+    try {
+      const { data: realMsg, error } = await supabase
+        .from('messages')
+        .insert([{
+          sender_id: currentUserIdRef.current,
+          receiver_id: receiverId,
+          content: text,
+          image_url: null
+        }])
+        .select()
+        .single();
+
+      if (error) throw error;
+
+      setMessages(prev => prev.map(m => m.id === tempId ? {
+        ...m,
+        _realId: realMsg.id,
+        _optimistic: false,
+        created_at: realMsg.created_at,
+      } : m));
+    } catch (e) {
+      setMessages(prev => prev.filter(m => m.id !== tempId));
+      setNewMessage(text);
+      Alert.alert('Error', e.message || 'Failed to send message');
     }
   }
 
+  // ⚡ OPTIMISTIC IMAGE SEND
   async function pickAndSendImage() {
     const permissionResult = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (permissionResult.granted === false) return Alert.alert("Permission Required");
@@ -191,21 +272,50 @@ export default function ChatScreen({ route, navigation }) {
 
     if (pickerResult.canceled) return;
 
+    const asset = pickerResult.assets[0];
+    const localUri = asset.uri;
+    const base64 = asset.base64;
+
+    // Optimistic image placeholder (shows local URI instantly)
+    const tempId = `temp-img-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const optimisticMsg = {
+      id: tempId,
+      sender_id: currentUserIdRef.current,
+      receiver_id: receiverId,
+      content: '',
+      image_url: localUri,
+      created_at: new Date().toISOString(),
+      _optimistic: true,
+    };
+    setMessages(prev => [...prev, optimisticMsg]);
+    scrollToBottom();
     setUploading(true);
+
     try {
-      const fileName = `${currentUserId}-${Date.now()}.jpeg`;
+      const fileName = `${currentUserIdRef.current}-${Date.now()}.jpeg`;
       const { error: uploadError } = await supabase.storage
         .from('chat-images')
-        .upload(fileName, decode(pickerResult.assets[0].base64), { contentType: 'image/jpeg' });
-
+        .upload(fileName, decode(base64), { contentType: 'image/jpeg' });
       if (uploadError) throw uploadError;
 
       const { data: { publicUrl } } = supabase.storage.from('chat-images').getPublicUrl(fileName);
-      
-      const { error } = await supabase.from('messages').insert([{ sender_id: currentUserId, receiver_id: receiverId, content: '', image_url: publicUrl }]);
-      if (!error) scrollToBottom();
 
+      const { data: realMsg, error } = await supabase
+        .from('messages')
+        .insert([{ sender_id: currentUserIdRef.current, receiver_id: receiverId, content: '', image_url: publicUrl }])
+        .select()
+        .single();
+      if (error) throw error;
+
+      setMessages(prev => prev.map(m => m.id === tempId ? {
+        ...m,
+        _realId: realMsg.id,
+        _optimistic: false,
+        image_url: realMsg.image_url,
+        created_at: realMsg.created_at,
+      } : m));
     } catch (error) {
+      setMessages(prev => prev.filter(m => m.id !== tempId));
       Alert.alert("Upload Error", error.message);
     } finally {
       setUploading(false);
@@ -221,21 +331,30 @@ export default function ChatScreen({ route, navigation }) {
   };
 
   const handleEdit = () => {
-    setEditingMessageId(selectedMessage.id);
+    if (selectedMessage?._optimistic && !selectedMessage?._realId) {
+      Alert.alert('Sending...', 'Please wait a moment.');
+      setActionMenuVisible(false);
+      return;
+    }
+    setEditingMessageId(selectedMessage._realId || selectedMessage.id);
     setNewMessage(selectedMessage.content);
     setActionMenuVisible(false);
   };
 
-  // আপডেটেড handleDelete (Storage থেকেও ছবি মুছে ফেলবে)
   const handleDelete = async () => {
-    const msgId = selectedMessage.id;
+    if (!selectedMessage) return;
+    const msgId = selectedMessage._realId || selectedMessage.id;
     const imageUrl = selectedMessage.image_url;
+    const internalId = selectedMessage.id;
     setActionMenuVisible(false); 
     setSelectedMessage(null);
 
+    // Optimistic remove
+    setMessages(prev => prev.filter(m => m.id !== internalId && m._realId !== msgId));
+
     try {
-      // ১. ছবি থাকলে Storage থেকে মুছে ফেলা
-      if (imageUrl) {
+      // Delete image from storage if present (skip for local file:// URIs)
+      if (imageUrl && !imageUrl.startsWith('file://')) {
         const fileName = imageUrl.split('/').pop().split('?')[0];
         if (fileName) {
           const { error: storageError } = await supabase.storage
@@ -247,15 +366,12 @@ export default function ChatScreen({ route, navigation }) {
         }
       }
 
-      // ২. ডেটাবেস থেকে মেসেজ ডিলিট করা
       const { error } = await supabase
         .from('messages')
         .delete()
         .eq('id', msgId);
 
       if (error) throw error;
-
-      setMessages((prevMessages) => prevMessages.filter((msg) => msg.id !== msgId));
     } catch (error) {
       Alert.alert("Delete Error", error.message);
     }
@@ -266,7 +382,7 @@ export default function ChatScreen({ route, navigation }) {
     return (
       <MessageBubble
         item={item}
-        isMyMessage={isMyMessage}
+        isMine={isMyMessage}
         onPress={() => {
           if (item.image_url) {
             setSelectedImage(item.image_url);
@@ -274,6 +390,10 @@ export default function ChatScreen({ route, navigation }) {
           }
         }}
         onLongPress={() => {
+          if (item._optimistic && !item._realId) {
+            Alert.alert('Sending...', 'Please wait a moment.');
+            return;
+          }
           setSelectedMessage(item);
           setActionMenuVisible(true);
         }}
@@ -361,7 +481,6 @@ export default function ChatScreen({ route, navigation }) {
         </View>
       </KeyboardAvoidingView>
 
-      {/* ফুল-স্ক্রিন ইমেজ মোডাল */}
       <Modal animationType="fade" transparent={true} visible={imageModalVisible} onRequestClose={() => setImageModalVisible(false)}>
         <View style={styles.modalContainer}>
           <TouchableOpacity style={styles.closeModalBtn} onPress={() => setImageModalVisible(false)}>
@@ -371,7 +490,6 @@ export default function ChatScreen({ route, navigation }) {
         </View>
       </Modal>
 
-      {/* অ্যাকশন মেনু (Copy, Edit, Delete) */}
       <Modal animationType="slide" transparent={true} visible={actionMenuVisible} onRequestClose={() => setActionMenuVisible(false)}>
         <TouchableOpacity style={styles.actionModalOverlay} activeOpacity={1} onPressOut={() => setActionMenuVisible(false)}>
           <View style={styles.actionMenuContainer}>

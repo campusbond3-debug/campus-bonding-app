@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { 
   StyleSheet, Text, View, SafeAreaView, TouchableOpacity, 
-  Alert, ActivityIndicator, Platform, ScrollView, Modal 
+  Alert, ActivityIndicator, Platform, ScrollView, Modal, TextInput, Switch 
 } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import { supabase } from '../lib/supabase';
@@ -27,6 +27,15 @@ export default function ClubDetailsScreen({ route, navigation }) {
   const [myProfile, setMyProfile] = useState(null);
   const [roleModalVisible, setRoleModalVisible] = useState(false);
   const [selectedMember, setSelectedMember] = useState(null);
+
+  // Notices
+  const [notices, setNotices] = useState([]);
+  const [noticesModalVisible, setNoticesModalVisible] = useState(false);
+  const [noticePostVisible, setNoticePostVisible] = useState(false);
+  const [noticeTitle, setNoticeTitle] = useState('');
+  const [noticeContent, setNoticeContent] = useState('');
+  const [noticePinned, setNoticePinned] = useState(false);
+  const [postingNotice, setPostingNotice] = useState(false);
 
   useFocusEffect(
     React.useCallback(() => {
@@ -94,11 +103,68 @@ export default function ClubDetailsScreen({ route, navigation }) {
           .eq('status', 'pending');
         setPendingCount(count || 0);
       }
+
+      // Load notices (RLS enforces access)
+      const { data: noticesData } = await supabase
+        .from('club_notices')
+        .select(`
+          *,
+          author:author_id (
+            full_name, username, role, account_type, academic_badge,
+            admission_year, degree_duration_years, semester_duration_months
+          )
+        `)
+        .eq('club_id', club.id)
+        .order('is_pinned', { ascending: false })
+        .order('created_at', { ascending: false })
+        .limit(50);
+      setNotices(noticesData || []);
     } catch (error) {
       Alert.alert('Error', error.message);
     } finally {
       setLoading(false);
     }
+  }
+
+  async function postNotice() {
+    if (!noticeTitle.trim() || !noticeContent.trim()) {
+      return Alert.alert('Required', 'Title and content are both required.');
+    }
+    setPostingNotice(true);
+    try {
+      const { error } = await supabase.from('club_notices').insert({
+        club_id: club.id,
+        author_id: currentUserId,
+        title: noticeTitle.trim(),
+        content: noticeContent.trim(),
+        is_pinned: noticePinned,
+      });
+      if (error) throw error;
+      setNoticePostVisible(false);
+      setNoticeTitle('');
+      setNoticeContent('');
+      setNoticePinned(false);
+      Alert.alert('Posted ✅', 'Notice has been posted.');
+      fetchDetails();
+    } catch (e) {
+      Alert.alert('Error', e.message);
+    } finally {
+      setPostingNotice(false);
+    }
+  }
+
+  async function deleteNotice(noticeId) {
+    Alert.alert('Delete Notice', 'Delete this notice?', [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Delete', style: 'destructive',
+        onPress: async () => {
+          const { error } = await supabase.from('club_notices').delete().eq('id', noticeId);
+          if (error) Alert.alert('Error', error.message);
+          else setNotices(prev => prev.filter(n => n.id !== noticeId));
+        }
+      }
+    ]);
   }
 
   async function deleteClub() {
@@ -152,6 +218,8 @@ export default function ClubDetailsScreen({ route, navigation }) {
     !['advisor','president','general_secretary','committee'].includes((m.role || '').toLowerCase())
   );
 
+  const canSeeChat = !!myMember || isCreator || isSuper;
+
   const roleLabel = (r) => {
     switch ((r || '').toLowerCase()) {
       case 'advisor': return '👨‍🏫 Advisor';
@@ -161,6 +229,31 @@ export default function ClubDetailsScreen({ route, navigation }) {
       default: return '👤 Member';
     }
   };
+
+  const renderNoticeCard = (n, compact = false) => (
+    <TouchableOpacity
+      key={n.id}
+      style={styles.noticeCard}
+      activeOpacity={0.85}
+      onLongPress={() => {
+        if (n.author_id === currentUserId || canManage) deleteNotice(n.id);
+      }}
+    >
+      {n.is_pinned && (
+        <View style={styles.pinnedBanner}>
+          <Text style={styles.pinnedText}>📌 Pinned</Text>
+        </View>
+      )}
+      <Text style={styles.noticeTitleText}>{n.title}</Text>
+      <Text style={styles.noticeContentText} numberOfLines={compact ? 3 : undefined}>{n.content}</Text>
+      <View style={styles.noticeFooter}>
+        <Text style={styles.noticeAuthor}>— {n.author?.full_name || n.author?.username || 'Manager'}</Text>
+        <Text style={styles.noticeDate}>
+          {new Date(n.created_at).toLocaleDateString()}
+        </Text>
+      </View>
+    </TouchableOpacity>
+  );
 
   if (loading) {
     return (
@@ -242,6 +335,47 @@ export default function ClubDetailsScreen({ route, navigation }) {
             )}
           </View>
         )}
+
+        {/* Club Chat Button (approved member / creator / super admin) */}
+        {canSeeChat && (
+          <TouchableOpacity
+            style={styles.clubChatBtn}
+            onPress={() => navigation.navigate('ClubChat', { club })}
+          >
+            <Text style={styles.clubChatBtnText}>💬 Open Club Chat</Text>
+          </TouchableOpacity>
+        )}
+
+        {/* Notices Section */}
+        <View style={styles.noticesSection}>
+          <View style={styles.noticesHeader}>
+            <Text style={styles.noticesTitle}>📢 Notices ({notices.length})</Text>
+            {canManage && (
+              <TouchableOpacity
+                style={styles.addNoticeBtn}
+                onPress={() => setNoticePostVisible(true)}
+              >
+                <Text style={styles.addNoticeBtnText}>+ Post</Text>
+              </TouchableOpacity>
+            )}
+          </View>
+
+          {notices.length === 0 ? (
+            <Text style={styles.emptyText}>No notices yet.</Text>
+          ) : (
+            <>
+              {notices.slice(0, 3).map(n => renderNoticeCard(n, true))}
+              {notices.length > 3 && (
+                <TouchableOpacity
+                  style={styles.viewAllNoticesBtn}
+                  onPress={() => setNoticesModalVisible(true)}
+                >
+                  <Text style={styles.viewAllNoticesText}>View All {notices.length} Notices →</Text>
+                </TouchableOpacity>
+              )}
+            </>
+          )}
+        </View>
 
         <Text style={styles.sectionTitle}>🏛️ Committee & Advisors ({committeeMembers.length})</Text>
         {committeeMembers.length === 0 ? (
@@ -370,6 +504,103 @@ export default function ClubDetailsScreen({ route, navigation }) {
           </View>
         </View>
       </Modal>
+
+      {/* Post Notice Modal */}
+      <Modal
+        visible={noticePostVisible}
+        animationType="slide"
+        transparent
+        onRequestClose={() => setNoticePostVisible(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalBox}>
+            <Text style={styles.modalTitle}>📢 Post Notice</Text>
+
+            <Text style={styles.inputLabel}>Title</Text>
+            <TextInput
+              style={styles.input}
+              placeholder="Notice title"
+              placeholderTextColor="#94a3b8"
+              value={noticeTitle}
+              onChangeText={setNoticeTitle}
+              maxLength={200}
+            />
+
+            <Text style={styles.inputLabel}>Content</Text>
+            <TextInput
+              style={[styles.input, styles.textArea]}
+              placeholder="Write the notice..."
+              placeholderTextColor="#94a3b8"
+              value={noticeContent}
+              onChangeText={setNoticeContent}
+              multiline
+              maxLength={2000}
+              textAlignVertical="top"
+            />
+
+            <View style={styles.pinRow}>
+              <Text style={styles.inputLabel}>📌 Pin this notice</Text>
+              <Switch
+                value={noticePinned}
+                onValueChange={setNoticePinned}
+                trackColor={{ false: '#cbd5e1', true: '#8b5cf6' }}
+                thumbColor={noticePinned ? '#fff' : '#f8fafc'}
+              />
+            </View>
+
+            <View style={styles.modalActions}>
+              <TouchableOpacity
+                style={styles.noticeCancelBtn}
+                onPress={() => {
+                  setNoticePostVisible(false);
+                  setNoticeTitle('');
+                  setNoticeContent('');
+                  setNoticePinned(false);
+                }}
+              >
+                <Text style={styles.noticeCancelText}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.postBtn}
+                onPress={postNotice}
+                disabled={postingNotice}
+              >
+                {postingNotice
+                  ? <ActivityIndicator color="#fff" />
+                  : <Text style={styles.postBtnText}>Post</Text>}
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* View All Notices Modal */}
+      <Modal
+        visible={noticesModalVisible}
+        animationType="slide"
+        onRequestClose={() => setNoticesModalVisible(false)}
+      >
+        <SafeAreaView style={{ flex: 1, backgroundColor: '#f8fafc' }}>
+          <View style={styles.header}>
+            <TouchableOpacity onPress={() => setNoticesModalVisible(false)} style={styles.backBtn}>
+              <Text style={styles.backBtnText}>← Back</Text>
+            </TouchableOpacity>
+            <Text style={styles.headerTitle} numberOfLines={1}>All Notices</Text>
+            {canManage ? (
+              <TouchableOpacity onPress={() => { setNoticesModalVisible(false); setNoticePostVisible(true); }}>
+                <Text style={{ color: '#8b5cf6', fontWeight: 'bold' }}>+ Post</Text>
+              </TouchableOpacity>
+            ) : <View style={{ width: 50 }} />}
+          </View>
+          <ScrollView contentContainerStyle={{ padding: 15 }}>
+            {notices.length === 0 ? (
+              <Text style={styles.emptyText}>No notices yet.</Text>
+            ) : (
+              notices.map(n => renderNoticeCard(n, false))
+            )}
+          </ScrollView>
+        </SafeAreaView>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -404,6 +635,65 @@ const styles = StyleSheet.create({
   reviewAppsBtnText: { color: '#fff', fontWeight: 'bold', fontSize: 14 },
   manageCommitteeBtn: { backgroundColor: '#fff', padding: 12, borderRadius: 10, alignItems: 'center', borderWidth: 1, borderColor: '#8b5cf6' },
   manageCommitteeBtnText: { color: '#6d28d9', fontWeight: 'bold', fontSize: 14 },
+
+  clubChatBtn: {
+    backgroundColor: '#8b5cf6', padding: 14, borderRadius: 12,
+    alignItems: 'center', marginBottom: 18,
+  },
+  clubChatBtnText: { color: '#fff', fontWeight: 'bold', fontSize: 15 },
+
+  noticesSection: { marginBottom: 18 },
+  noticesHeader: {
+    flexDirection: 'row', justifyContent: 'space-between',
+    alignItems: 'center', marginBottom: 10,
+  },
+  noticesTitle: { fontSize: 16, fontWeight: 'bold', color: '#1e293b' },
+  addNoticeBtn: {
+    backgroundColor: '#ede9fe', paddingHorizontal: 12, paddingVertical: 6, borderRadius: 10,
+  },
+  addNoticeBtnText: { color: '#6d28d9', fontWeight: 'bold', fontSize: 13 },
+
+  noticeCard: {
+    backgroundColor: '#fff', padding: 14, borderRadius: 12, marginBottom: 10,
+    borderWidth: 1, borderColor: '#e2e8f0',
+  },
+  pinnedBanner: {
+    alignSelf: 'flex-start', backgroundColor: '#fef3c7',
+    paddingHorizontal: 8, paddingVertical: 3, borderRadius: 6, marginBottom: 6,
+  },
+  pinnedText: { fontSize: 10, fontWeight: 'bold', color: '#92400e' },
+  noticeTitleText: { fontSize: 15, fontWeight: 'bold', color: '#1e293b', marginBottom: 4 },
+  noticeContentText: { fontSize: 13, color: '#475569', lineHeight: 19 },
+  noticeFooter: {
+    flexDirection: 'row', justifyContent: 'space-between',
+    marginTop: 8, alignItems: 'center',
+  },
+  noticeAuthor: { fontSize: 11, color: '#64748b', fontStyle: 'italic' },
+  noticeDate: { fontSize: 11, color: '#94a3b8' },
+
+  viewAllNoticesBtn: { paddingVertical: 10, alignItems: 'center' },
+  viewAllNoticesText: { color: '#8b5cf6', fontWeight: 'bold', fontSize: 13 },
+
+  inputLabel: { fontSize: 13, fontWeight: 'bold', color: '#475569', marginBottom: 6, marginTop: 10 },
+  input: {
+    backgroundColor: '#f1f5f9', borderRadius: 10, padding: 12,
+    fontSize: 14, color: '#1e293b',
+  },
+  textArea: { minHeight: 120, textAlignVertical: 'top' },
+  pinRow: {
+    flexDirection: 'row', justifyContent: 'space-between',
+    alignItems: 'center', marginTop: 14,
+  },
+  modalActions: {
+    flexDirection: 'row', justifyContent: 'flex-end', marginTop: 16,
+  },
+  noticeCancelBtn: { paddingVertical: 10, paddingHorizontal: 20, marginRight: 8 },
+  noticeCancelText: { color: '#64748b', fontWeight: 'bold' },
+  postBtn: {
+    backgroundColor: '#8b5cf6', paddingVertical: 10, paddingHorizontal: 24, borderRadius: 10,
+  },
+  postBtnText: { color: '#fff', fontWeight: 'bold' },
+
   sectionTitle: { fontSize: 16, fontWeight: 'bold', color: '#1e293b', marginBottom: 10, marginTop: 10 },
   memberCard: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#fff', padding: 12, borderRadius: 12, marginBottom: 8, borderWidth: 1, borderColor: '#e2e8f0' },
   memberName: { fontSize: 14, fontWeight: 'bold', color: '#1e293b', textTransform: 'capitalize' },

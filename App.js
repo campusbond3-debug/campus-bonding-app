@@ -34,6 +34,7 @@ import ClubDetailsScreen from './screens/ClubDetailsScreen';
 import ApplyClubScreen from './screens/ApplyClubScreen';
 import ClubApplicationsReviewScreen from './screens/ClubApplicationsReviewScreen';
 import ManageClubCommitteeScreen from './screens/ManageClubCommitteeScreen';
+import ClubChatScreen from './screens/ClubChatScreen';
 import ReportUserScreen from './screens/ReportUserScreen';
 import ModerationDashboardScreen from './screens/ModerationDashboardScreen';
 import PendingApprovalsScreen from './screens/PendingApprovalsScreen';
@@ -53,6 +54,8 @@ import RandomChatScreen from './screens/RandomChatScreen';
 import FunZoneScreen from './screens/FunZoneScreen';
 import CreateMemeScreen from './screens/CreateMemeScreen';
 import SendAnonymousScreen from './screens/SendAnonymousScreen';
+import AddToTvScreen from './screens/AddToTvScreen';
+import ManageTvScreen from './screens/ManageTvScreen';
 
 const Stack = createNativeStackNavigator();
 export const navigationRef = createNavigationContainerRef();
@@ -181,6 +184,7 @@ export default function App() {
           <Stack.Screen name="ApplyClub" component={ApplyClubScreen} />
           <Stack.Screen name="ClubApplicationsReview" component={ClubApplicationsReviewScreen} />
           <Stack.Screen name="ManageClubCommittee" component={ManageClubCommitteeScreen} />
+          <Stack.Screen name="ClubChat" component={ClubChatScreen} />
           <Stack.Screen name="ReportUser" component={ReportUserScreen} />
           <Stack.Screen name="ModerationDashboard" component={ModerationDashboardScreen} />
           <Stack.Screen name="PendingApprovals" component={PendingApprovalsScreen} />
@@ -200,6 +204,8 @@ export default function App() {
           <Stack.Screen name="FunZone" component={FunZoneScreen} />
           <Stack.Screen name="CreateMeme" component={CreateMemeScreen} />
           <Stack.Screen name="SendAnonymous" component={SendAnonymousScreen} />
+          <Stack.Screen name="AddToTv" component={AddToTvScreen} />
+          <Stack.Screen name="ManageTv" component={ManageTvScreen} />
         </Stack.Navigator>
       </NavigationContainer>
     </SettingsProvider>

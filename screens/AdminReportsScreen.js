@@ -6,15 +6,15 @@ import {
 import { useFocusEffect } from '@react-navigation/native';
 import { supabase } from '../lib/supabase';
 
-const SAFETY_CATEGORIES = ['ragging', 'harassment', 'fake_account', 'abusive_content', 'other'];
+const SAFETY_CATEGORIES = ['ragging', 'harassment', 'fake_account', 'abusive_content', 'other', 'campus_tv'];
 const FUNZONE_CATEGORIES = ['meme', 'anonymous'];
 
 export default function AdminReportsScreen({ navigation }) {
   const [reports, setReports] = useState([]);
   const [loading, setLoading] = useState(true);
   const [showAll, setShowAll] = useState(false);
-  const [reportTab, setReportTab] = useState('safety'); // 'safety' | 'funzone'
-  const [isSuperAdmin, setIsSuperAdmin] = useState(null); // null = checking
+  const [reportTab, setReportTab] = useState('safety');
+  const [isSuperAdmin, setIsSuperAdmin] = useState(null);
 
   useFocusEffect(
     React.useCallback(() => {
@@ -34,7 +34,6 @@ export default function AdminReportsScreen({ navigation }) {
         .single();
       const isSuper = !!data?.is_super_admin;
       setIsSuperAdmin(isSuper);
-      // Moderator হলে Fun Zone ট্যাব থেকে সরে যাও
       if (!isSuper && reportTab === 'funzone') {
         setReportTab('safety');
       }
@@ -62,7 +61,6 @@ export default function AdminReportsScreen({ navigation }) {
         query = query.eq('status', 'pending');
       }
 
-      // Tab অনুযায়ী category filter
       if (reportTab === 'safety') {
         query = query.in('category', SAFETY_CATEGORIES);
       } else {
@@ -145,7 +143,6 @@ export default function AdminReportsScreen({ navigation }) {
     const reporterName = reporter.full_name || reporter.username || `ID: ${item.reporter_id.slice(0, 6)}...`;
     const uni = reported.university?.short_name || reported.university?.name || 'N/A';
 
-    // Category label
     const catLabel = (() => {
       switch (item.category) {
         case 'ragging': return '🚫 Ragging';
@@ -154,6 +151,7 @@ export default function AdminReportsScreen({ navigation }) {
         case 'abusive_content': return '🤬 Abusive Content';
         case 'meme': return '😂 Meme Post';
         case 'anonymous': return '🕵️ Anonymous';
+        case 'campus_tv': return '📺 Campus TV';
         default: return '📌 Other';
       }
     })();
@@ -172,13 +170,10 @@ export default function AdminReportsScreen({ navigation }) {
           <Text style={styles.meta}><Text style={styles.bold}>Reporter:</Text> {reporterName}</Text>
         </View>
 
-        {/* Fun Zone Context */}
         {item.context_data && item.source_type === 'anonymous_message' && (
           <View style={styles.contextBox}>
             <Text style={styles.contextTitle}>🕵️ Anonymous Message Content</Text>
-            <Text style={styles.contextText}>
-              "{item.context_data.message_content}"
-            </Text>
+            <Text style={styles.contextText}>"{item.context_data.message_content}"</Text>
             <Text style={styles.contextMeta}>
               <Text style={styles.bold}>Real Sender:</Text> {item.context_data.sender_full_name || item.context_data.sender_username || 'N/A'}
               {item.context_data.sender_username ? ` (@${item.context_data.sender_username})` : ''}
@@ -188,9 +183,7 @@ export default function AdminReportsScreen({ navigation }) {
               {'  '}• 🎓 {item.context_data.sender_badge || item.context_data.sender_account_type || 'N/A'}
             </Text>
             {item.context_data.sender_admission_year && (
-              <Text style={styles.contextMeta}>
-                📅 Batch: {item.context_data.sender_admission_year}
-              </Text>
+              <Text style={styles.contextMeta}>📅 Batch: {item.context_data.sender_admission_year}</Text>
             )}
           </View>
         )}
@@ -200,6 +193,23 @@ export default function AdminReportsScreen({ navigation }) {
             <Text style={styles.contextTitle}>😂 Meme Post</Text>
             {item.context_data.post_caption ? (
               <Text style={styles.contextText}>"{item.context_data.post_caption}"</Text>
+            ) : null}
+            <Text style={styles.contextMeta}>
+              <Text style={styles.bold}>Author:</Text> {item.context_data.author_full_name || item.context_data.author_username}
+              {item.context_data.author_username ? ` (@${item.context_data.author_username})` : ''}
+            </Text>
+            <Text style={styles.contextMeta}>
+              🏛️ {item.context_data.author_university_short || item.context_data.author_university_full || 'N/A'}
+              {'  '}• 🎓 {item.context_data.author_badge || 'N/A'}
+            </Text>
+          </View>
+        )}
+
+        {item.context_data && item.source_type === 'campus_tv_post' && (
+          <View style={styles.contextBox}>
+            <Text style={styles.contextTitle}>📺 Campus TV Post</Text>
+            {item.context_data.tv_post_caption ? (
+              <Text style={styles.contextText}>"{item.context_data.tv_post_caption}"</Text>
             ) : null}
             <Text style={styles.contextMeta}>
               <Text style={styles.bold}>Author:</Text> {item.context_data.author_full_name || item.context_data.author_username}
@@ -259,7 +269,6 @@ export default function AdminReportsScreen({ navigation }) {
         </TouchableOpacity>
       </View>
 
-      {/* Tabs */}
       <View style={styles.tabRow}>
         <TouchableOpacity
           style={[styles.tabBtn, reportTab === 'safety' && styles.tabBtnActive]}

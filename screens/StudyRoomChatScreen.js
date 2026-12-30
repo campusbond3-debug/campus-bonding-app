@@ -13,7 +13,6 @@ const AnimatedTouchable = Animated.createAnimatedComponent(TouchableOpacity);
 
 const SENDER_FIELDS = `id, full_name, username, avatar_url, role, account_type, academic_badge, is_admin, is_super_admin, admission_year, degree_duration_years, semester_duration_months`;
 
-/** Study Room মেসেজ বাবল — fade + slide-up + long-press */
 function StudyMessageBubble({ item, isMine, onLongPress }) {
   const opacity = useRef(new Animated.Value(0)).current;
   const translateY = useRef(new Animated.Value(10)).current;
@@ -23,8 +22,8 @@ function StudyMessageBubble({ item, isMine, onLongPress }) {
     if (started.current) return;
     started.current = true;
     Animated.parallel([
-      Animated.timing(opacity, { toValue: 1, duration: 220, useNativeDriver: true }),
-      Animated.timing(translateY, { toValue: 0, duration: 220, useNativeDriver: true }),
+      Animated.timing(opacity, { toValue: 1, duration: 180, useNativeDriver: true }),
+      Animated.timing(translateY, { toValue: 0, duration: 180, useNativeDriver: true }),
     ]).start();
   }, [opacity, translateY]);
 
@@ -52,7 +51,7 @@ function StudyMessageBubble({ item, isMine, onLongPress }) {
         <View style={[styles.msgBubble, isMine ? styles.msgMine : styles.msgTheirs]}>
           {!isMine && (
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', marginBottom: 4 }}>
-              <Text style={[styles.senderName, isMine ? { color: '#fff' } : { color: '#1e293b' }]}>{displayName}</Text>
+              <Text style={[styles.senderName, { color: '#1e293b' }]}>{displayName}</Text>
               {s.is_super_admin && <View style={styles.tagAdmin}><Text style={styles.tagAdminText}>👑</Text></View>}
               {!s.is_super_admin && s.is_admin && <View style={styles.tagMod}><Text style={styles.tagModText}>🛡️</Text></View>}
               <View style={[styles.tagBadge, { backgroundColor: badge.badgeBg }]}>
@@ -76,16 +75,15 @@ export default function StudyRoomChatScreen({ route, navigation }) {
   const [myMembership, setMyMembership] = useState(null);
   const [messages, setMessages] = useState([]);
   const [newMsg, setNewMsg] = useState('');
-  const [sending, setSending] = useState(false);
   const [currentUserId, setCurrentUserId] = useState(null);
   const [memberCount, setMemberCount] = useState(0);
   const [isSuperAdmin, setIsSuperAdmin] = useState(false);
 
   const flatListRef = useRef(null);
   const profileCacheRef = useRef({});
+  const currentUserProfileRef = useRef(null);
   const channelRef = useRef(null);
 
-  // press scales
   const backPress = usePressAnimation(0.92);
   const membersPress = usePressAnimation(0.92);
   const sendPress = usePressAnimation(0.93);
@@ -118,8 +116,15 @@ export default function StudyRoomChatScreen({ route, navigation }) {
       if (!user) return;
       setCurrentUserId(user.id);
 
-      const { data: profile } = await supabase.from('profiles').select('is_super_admin, is_admin').eq('id', user.id).single();
-      setIsSuperAdmin(!!profile?.is_super_admin);
+      // Fetch own profile once (used for optimistic messages)
+      const { data: ownProfile } = await supabase
+        .from('profiles')
+        .select(SENDER_FIELDS)
+        .eq('id', user.id)
+        .single();
+      currentUserProfileRef.current = ownProfile || null;
+      if (ownProfile) profileCacheRef.current[user.id] = ownProfile;
+      setIsSuperAdmin(!!ownProfile?.is_super_admin);
 
       const { data: roomData } = await supabase.from('study_rooms').select('*').eq('id', roomId).maybeSingle();
       if (!roomData) { Alert.alert('Room not found'); navigation.goBack(); return; }
@@ -141,7 +146,6 @@ export default function StudyRoomChatScreen({ route, navigation }) {
       setMemberCount(count || 0);
 
       if (mine?.status === 'approved') {
-        // ✅ Mark as read when user opens the chat
         await markRead();
 
         const { data: members } = await supabase
@@ -170,13 +174,31 @@ export default function StudyRoomChatScreen({ route, navigation }) {
               const { data: p } = await supabase.from('profiles').select(SENDER_FIELDS).eq('id', nm.sender_id).single();
               if (p) { profileCacheRef.current[nm.sender_id] = p; sender = p; }
             }
-            setMessages(prev => prev.some(m => m.id === nm.id) ? prev : [...prev, { ...nm, sender }]);
-            setTimeout(() => flatListRef.current?.scrollToEnd({ animated: true }), 100);
-            // ✅ Mark as read whenever a new message arrives while user is viewing
+            setMessages(prev => {
+              if (prev.some(m => m.id === nm.id || m._realId === nm.id)) return prev;
+              if (nm.sender_id === user.id) {
+                const optIdx = prev.findIndex(
+                  m => m._optimistic && !m._realId && m.sender_id === nm.sender_id && m.content === nm.content
+                );
+                if (optIdx !== -1) {
+                  const next = [...prev];
+                  next[optIdx] = {
+                    ...next[optIdx],
+                    _realId: nm.id,
+                    _optimistic: false,
+                    created_at: nm.created_at,
+                    sender: sender || next[optIdx].sender,
+                  };
+                  return next;
+                }
+              }
+              return [...prev, { ...nm, sender }];
+            });
+            requestAnimationFrame(() => flatListRef.current?.scrollToEnd({ animated: true }));
             markRead();
           })
           .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'study_room_messages', filter: `room_id=eq.${roomId}` }, (payload) => {
-            setMessages(prev => prev.filter(m => m.id !== payload.old.id));
+            setMessages(prev => prev.filter(m => m.id !== payload.old.id && m._realId !== payload.old.id));
           })
           .subscribe();
         channelRef.current = channel;
@@ -202,7 +224,6 @@ export default function StudyRoomChatScreen({ route, navigation }) {
     }
   }
 
-  // ✅ Fixed: now uses RPC
   async function cancelMyRequest() {
     Alert.alert('Cancel Request', 'Remove your pending join request?', [
       { text: 'No', style: 'cancel' },
@@ -222,25 +243,53 @@ export default function StudyRoomChatScreen({ route, navigation }) {
     ]);
   }
 
+  // ⚡ INSTANT OPTIMISTIC SEND — 0ms UI update
   async function handleSend() {
-    if (!newMsg.trim()) return;
-    if (newMsg.length > 2000) return Alert.alert('Too Long', 'Max 2000 characters.');
-    setSending(true);
     const text = newMsg.trim();
+    if (!text || !currentUserId) return;
+    if (text.length > 2000) return Alert.alert('Too Long', 'Max 2000 characters.');
+
+    const tempId = `temp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const optimisticMsg = {
+      id: tempId,
+      room_id: roomId,
+      sender_id: currentUserId,
+      content: text,
+      created_at: new Date().toISOString(),
+      sender: currentUserProfileRef.current || {},
+      _optimistic: true,
+    };
+
     setNewMsg('');
+    setMessages(prev => [...prev, optimisticMsg]);
+    requestAnimationFrame(() => flatListRef.current?.scrollToEnd({ animated: true }));
+
     try {
-      const { error } = await supabase.from('study_room_messages').insert({
-        room_id: roomId,
-        sender_id: currentUserId,
-        content: text,
-      });
+      const { data: realMsg, error } = await supabase
+        .from('study_room_messages')
+        .insert({
+          room_id: roomId,
+          sender_id: currentUserId,
+          content: text,
+        })
+        .select(`*, sender:sender_id (${SENDER_FIELDS})`)
+        .single();
+
       if (error) throw error;
-      await markRead();
+
+      setMessages(prev => prev.map(m => m.id === tempId ? {
+        ...m,
+        _realId: realMsg.id,
+        _optimistic: false,
+        created_at: realMsg.created_at,
+        sender: realMsg.sender || m.sender,
+      } : m));
+
+      markRead();
     } catch (e) {
-      Alert.alert('Error', e.message);
+      setMessages(prev => prev.filter(m => m.id !== tempId));
       setNewMsg(text);
-    } finally {
-      setSending(false);
+      Alert.alert('Error', e.message || 'Failed to send message');
     }
   }
 
@@ -248,20 +297,24 @@ export default function StudyRoomChatScreen({ route, navigation }) {
     const isOwner = room?.owner_id === currentUserId;
     const isMine = msg.sender_id === currentUserId;
     if (!isOwner && !isSuperAdmin && !isMine) return;
+    if (msg._optimistic && !msg._realId) {
+      Alert.alert('Sending...', 'Please wait a moment.');
+      return;
+    }
+    const targetId = msg._realId || msg.id;
 
-    const buttons = [{ text: 'Cancel', style: 'cancel' }];
-    if (isOwner || isSuperAdmin || isMine) {
-      buttons.push({
+    Alert.alert('Message Options', 'Choose an action', [
+      { text: 'Cancel', style: 'cancel' },
+      {
         text: '🗑️ Delete Message',
         style: 'destructive',
         onPress: async () => {
-          const { error } = await supabase.from('study_room_messages').delete().eq('id', msg.id);
+          const { error } = await supabase.from('study_room_messages').delete().eq('id', targetId);
           if (error) Alert.alert('Error', error.message);
-          else setMessages(prev => prev.filter(m => m.id !== msg.id));
+          else setMessages(prev => prev.filter(m => m.id !== msg.id && m._realId !== targetId));
         },
-      });
-    }
-    Alert.alert('Message Options', 'Choose an action', buttons);
+      },
+    ]);
   }
 
   async function handleLeave() {
@@ -443,9 +496,8 @@ export default function StudyRoomChatScreen({ route, navigation }) {
             onPressIn={sendPress.onPressIn}
             onPressOut={sendPress.onPressOut}
             activeOpacity={0.9}
-            disabled={sending}
           >
-            <Text style={styles.sendBtnText}>{sending ? '...' : 'Send'}</Text>
+            <Text style={styles.sendBtnText}>Send</Text>
           </AnimatedTouchable>
         </View>
       </KeyboardAvoidingView>

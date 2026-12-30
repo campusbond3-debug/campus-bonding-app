@@ -8,6 +8,7 @@ import { supabase } from '../lib/supabase';
 import { calculateAcademicStatus } from '../lib/academicStatus';
 import { useSettings } from '../lib/SettingsContext';
 import { AnimatedCard } from '../lib/AnimatedCard';
+import CampusTvFrame from '../lib/CampusTvFrame';
 
 export default function HomeScreen({ navigation }) {
   const [profile, setProfile] = useState(null);
@@ -132,6 +133,9 @@ export default function HomeScreen({ navigation }) {
             <Text style={styles.tapHint}>{t('tapProfile')}</Text>
           </View>
         </AnimatedCard>
+
+        {/* Campus TV 3D LED Frame */}
+        <CampusTvFrame />
 
         {/* Moderation Panel Button */}
         {isAdmin && (

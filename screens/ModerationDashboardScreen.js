@@ -6,7 +6,7 @@ import {
 import { useFocusEffect } from '@react-navigation/native';
 import { supabase } from '../lib/supabase';
 
-const SAFETY_CATEGORIES = ['ragging', 'harassment', 'fake_account', 'abusive_content', 'other'];
+const SAFETY_CATEGORIES = ['ragging', 'harassment', 'fake_account', 'abusive_content', 'other', 'campus_tv'];
 
 export default function ModerationDashboardScreen({ navigation }) {
   const [loading, setLoading] = useState(true);
@@ -14,6 +14,7 @@ export default function ModerationDashboardScreen({ navigation }) {
   const [pendingApprovalsCount, setPendingApprovalsCount] = useState(0);
   const [pendingReportsCount, setPendingReportsCount] = useState(0);
   const [suspendedCount, setSuspendedCount] = useState(0);
+  const [pendingTvCount, setPendingTvCount] = useState(0);
 
   useFocusEffect(
     React.useCallback(() => {
@@ -48,8 +49,6 @@ export default function ModerationDashboardScreen({ navigation }) {
         .eq('is_approved', false)
         .in('account_type', ['teacher', 'ta']);
 
-      // Super Admin সব pending রিপোর্ট গুনবে;
-      // Moderator শুধু Safety রিপোর্ট গুনবে (Fun Zone moderator-এর আওতায় নয়)
       let reportsQuery = supabase
         .from('reports')
         .select('id', { count: 'exact', head: true })
@@ -69,6 +68,14 @@ export default function ModerationDashboardScreen({ navigation }) {
       setPendingApprovalsCount(approvals || 0);
       setPendingReportsCount(reports || 0);
       setSuspendedCount(suspended || 0);
+
+      if (superAdmin) {
+        const { count: tvPending } = await supabase
+          .from('campus_tv_posts')
+          .select('id', { count: 'exact', head: true })
+          .eq('status', 'pending');
+        setPendingTvCount(tvPending || 0);
+      }
     } catch (error) {
       Alert.alert('Error', error.message);
     } finally {
@@ -140,7 +147,22 @@ export default function ModerationDashboardScreen({ navigation }) {
           <Text style={styles.actionArrow}>→</Text>
         </TouchableOpacity>
 
-        {/* Analytics Dashboard — শুধু Super Admin */}
+        {isSuperAdmin && (
+          <TouchableOpacity 
+            style={[styles.actionCard, { borderColor: '#f59e0b', backgroundColor: '#fffbeb' }]}
+            onPress={() => navigation.navigate('ManageTv')}
+          >
+            <Text style={styles.actionIcon}>📺</Text>
+            <View style={styles.actionTextContainer}>
+              <Text style={[styles.actionTitle, { color: '#92400e' }]}>
+                Campus TV Approvals{pendingTvCount > 0 ? ` (${pendingTvCount})` : ''}
+              </Text>
+              <Text style={styles.actionSubtitle}>Review student TV submissions (Super Admin)</Text>
+            </View>
+            <Text style={[styles.actionArrow, { color: '#92400e' }]}>→</Text>
+          </TouchableOpacity>
+        )}
+
         {isSuperAdmin && (
           <TouchableOpacity 
             style={[styles.actionCard, { borderColor: '#3b82f6', backgroundColor: '#eff6ff' }]}

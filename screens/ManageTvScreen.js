@@ -86,20 +86,74 @@ export default function ManageTvScreen({ navigation }) {
   async function submitReject() {
     if (!rejectTarget) return;
     setProcessingId(rejectTarget.id);
+    const target = rejectTarget;
     setRejectModalVisible(false);
     try {
       const { error } = await supabase.rpc('reject_tv_post', {
-        p_post_id: rejectTarget.id,
+        p_post_id: target.id,
         p_reason: rejectReason.trim() || 'Not approved',
       });
       if (error) throw error;
-      Alert.alert('Rejected', 'Post has been rejected.');
+
+      // Cleanup storage image on rejection
+      if (target.image_path) {
+        try { await supabase.storage.from('campus-tv').remove([target.image_path]); } catch (_) {}
+      }
+
+      Alert.alert('Rejected', 'Post has been rejected and image removed.');
       fetchPosts();
     } catch (e) {
       Alert.alert('Error', e.message);
     } finally {
       setProcessingId(null);
       setRejectTarget(null);
+    }
+  }
+
+  function handleRemove(post) {
+    Alert.alert(
+      'Remove from Campus TV',
+      'This will permanently delete the post and its image from TV. Continue?',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Remove',
+          style: 'destructive',
+          onPress: async () => {
+            setProcessingId(post.id);
+            try {
+              if (post.image_path) {
+                try { await supabase.storage.from('campus-tv').remove([post.image_path]); } catch (_) {}
+              }
+              const { error } = await supabase.rpc('delete_tv_post', { p_post_id: post.id });
+              if (error) throw error;
+              Alert.alert('Removed ✅', 'Post has been removed from Campus TV.');
+              fetchPosts();
+            } catch (e) {
+              Alert.alert('Error', e.message);
+            } finally {
+              setProcessingId(null);
+            }
+          }
+        }
+      ]
+    );
+  }
+
+  async function handleToggleAnnouncement(post) {
+    setProcessingId(post.id);
+    try {
+      const next = !post.is_announcement;
+      const { error } = await supabase.rpc('toggle_tv_announcement', {
+        p_post_id: post.id,
+        p_is_announcement: next,
+      });
+      if (error) throw error;
+      fetchPosts();
+    } catch (e) {
+      Alert.alert('Error', e.message);
+    } finally {
+      setProcessingId(null);
     }
   }
 
@@ -111,7 +165,9 @@ export default function ManageTvScreen({ navigation }) {
   const pendingCount = posts.filter(p => p.status === 'pending').length;
 
   const renderPost = ({ item }) => {
-    const url = supabase.storage.from('campus-tv').getPublicUrl(item.image_path).data.publicUrl;
+    const url = item.image_path
+      ? supabase.storage.from('campus-tv').getPublicUrl(item.image_path).data.publicUrl
+      : null;
     const author = item.author || {};
     const badge = calculateAcademicStatus(author);
     const displayName = author.full_name || author.username || 'User';
@@ -129,19 +185,32 @@ export default function ManageTvScreen({ navigation }) {
               {uniShort ? `🏛️ ${uniShort}` : ''} {badge ? `• ${badge.badgeLabel}` : ''}
             </Text>
           </View>
-          <View style={[
-            styles.statusBadge,
-            isPending && styles.badgePending,
-            isApproved && styles.badgeApproved,
-            isRejected && styles.badgeRejected,
-          ]}>
-            <Text style={styles.statusBadgeText}>
-              {isPending ? '⏳ Pending' : isApproved ? '✅ Approved' : '❌ Rejected'}
-            </Text>
+          <View style={{ alignItems: 'flex-end' }}>
+            <View style={[
+              styles.statusBadge,
+              isPending && styles.badgePending,
+              isApproved && styles.badgeApproved,
+              isRejected && styles.badgeRejected,
+            ]}>
+              <Text style={styles.statusBadgeText}>
+                {isPending ? '⏳ Pending' : isApproved ? '✅ Approved' : '❌ Rejected'}
+              </Text>
+            </View>
+            {item.is_announcement && (
+              <View style={styles.announceBadge}>
+                <Text style={styles.announceBadgeText}>📢 Notice</Text>
+              </View>
+            )}
           </View>
         </View>
 
-        <Image source={{ uri: url }} style={styles.image} resizeMode="cover" />
+        {url ? (
+          <Image source={{ uri: url }} style={styles.image} resizeMode="cover" />
+        ) : (
+          <View style={styles.textOnlyBox}>
+            <Text style={styles.textOnlyLabel}>📢 Text-only Notice</Text>
+          </View>
+        )}
 
         <Text style={styles.caption}>"{item.caption}"</Text>
 
@@ -168,6 +237,39 @@ export default function ManageTvScreen({ navigation }) {
                 : <Text style={styles.approveBtnText}>Approve</Text>}
             </TouchableOpacity>
           </View>
+        )}
+
+        {isApproved && (
+          <>
+            <View style={styles.actionRow}>
+              <TouchableOpacity
+                style={styles.toggleAnnounceBtn}
+                onPress={() => handleToggleAnnouncement(item)}
+                disabled={processingId === item.id}
+              >
+                <Text style={styles.toggleAnnounceText}>
+                  {item.is_announcement ? '📸 Make Normal' : '📢 Mark as Notice'}
+                </Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.removeBtn}
+                onPress={() => handleRemove(item)}
+                disabled={processingId === item.id}
+              >
+                <Text style={styles.removeBtnText}>🗑️ Remove</Text>
+              </TouchableOpacity>
+            </View>
+          </>
+        )}
+
+        {isRejected && (
+          <TouchableOpacity
+            style={styles.removeBtnWide}
+            onPress={() => handleRemove(item)}
+            disabled={processingId === item.id}
+          >
+            <Text style={styles.removeBtnText}>🗑️ Delete Permanently</Text>
+          </TouchableOpacity>
         )}
       </View>
     );
@@ -297,7 +399,21 @@ const styles = StyleSheet.create({
   badgeRejected: { backgroundColor: '#fee2e2' },
   statusBadgeText: { fontSize: 11, fontWeight: 'bold', color: '#1e293b' },
 
+  announceBadge: {
+    marginTop: 4, backgroundColor: '#fef3c7',
+    paddingHorizontal: 8, paddingVertical: 3, borderRadius: 8,
+    borderWidth: 1, borderColor: '#f59e0b',
+  },
+  announceBadgeText: { fontSize: 10, fontWeight: 'bold', color: '#92400e' },
+
   image: { width: '100%', aspectRatio: 16 / 9, borderRadius: 10, backgroundColor: '#e2e8f0', marginBottom: 10 },
+  textOnlyBox: {
+    width: '100%', paddingVertical: 24, alignItems: 'center',
+    backgroundColor: '#fef3c7', borderRadius: 10, marginBottom: 10,
+    borderWidth: 1, borderColor: '#fde68a',
+  },
+  textOnlyLabel: { fontSize: 13, fontWeight: 'bold', color: '#92400e' },
+
   caption: { fontSize: 14, color: '#1e293b', lineHeight: 20, fontStyle: 'italic', marginBottom: 8 },
   rejectReason: { fontSize: 12, color: '#991b1b', marginBottom: 8 },
 
@@ -312,6 +428,23 @@ const styles = StyleSheet.create({
     borderRadius: 10, alignItems: 'center', marginLeft: 6,
   },
   approveBtnText: { color: '#fff', fontWeight: 'bold', fontSize: 13 },
+
+  toggleAnnounceBtn: {
+    flex: 1, backgroundColor: '#fffbeb', paddingVertical: 9,
+    borderRadius: 10, alignItems: 'center', marginRight: 6,
+    borderWidth: 1, borderColor: '#f59e0b',
+  },
+  toggleAnnounceText: { color: '#92400e', fontWeight: 'bold', fontSize: 12 },
+  removeBtn: {
+    flex: 1, backgroundColor: '#fee2e2', paddingVertical: 9,
+    borderRadius: 10, alignItems: 'center', marginLeft: 6,
+    borderWidth: 1, borderColor: '#fecaca',
+  },
+  removeBtnWide: {
+    backgroundColor: '#fee2e2', paddingVertical: 10, borderRadius: 10,
+    alignItems: 'center', marginTop: 8,
+  },
+  removeBtnText: { color: '#dc2626', fontWeight: 'bold', fontSize: 13 },
 
   modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'center', alignItems: 'center' },
   modalBox: { width: '88%', backgroundColor: '#fff', borderRadius: 15, padding: 20 },

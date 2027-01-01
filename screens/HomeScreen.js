@@ -13,6 +13,7 @@ import CampusTvFrame from '../lib/CampusTvFrame';
 export default function HomeScreen({ navigation }) {
   const [profile, setProfile] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [badges, setBadges] = useState({ inbox: 0, studyRooms: 0, funZone: 0 });
   const { t, theme, darkMode } = useSettings();
 
   useFocusEffect(
@@ -39,11 +40,47 @@ export default function HomeScreen({ navigation }) {
       if (profileData) {
         setProfile({ ...profileData, email: user.email });
       }
+
+      // Load badges independently
+      loadBadges(user.id);
     } catch (e) {
       console.log('Home fetch error:', e.message);
     } finally {
       setLoading(false);
     }
+  }
+
+  async function loadBadges(userId) {
+    try {
+      const [inboxRes, roomsRes, anonRes] = await Promise.allSettled([
+        supabase
+          .from('connections')
+          .select('id', { count: 'exact', head: true })
+          .eq('receiver_id', userId)
+          .eq('status', 'pending'),
+        supabase.rpc('list_study_rooms', { p_search: null }),
+        supabase
+          .from('anonymous_messages')
+          .select('id', { count: 'exact', head: true })
+          .eq('receiver_id', userId)
+          .eq('is_read', false),
+      ]);
+
+      const inboxCount =
+        inboxRes.status === 'fulfilled' ? (inboxRes.value.count || 0) : 0;
+
+      let roomsUnread = 0;
+      if (roomsRes.status === 'fulfilled' && Array.isArray(roomsRes.value.data)) {
+        roomsUnread = roomsRes.value.data
+          .filter((r) => r.my_status === 'approved')
+          .reduce((sum, r) => sum + (Number(r.unread_count) || 0), 0);
+      }
+
+      const anonCount =
+        anonRes.status === 'fulfilled' ? (anonRes.value.count || 0) : 0;
+
+      setBadges({ inbox: inboxCount, studyRooms: roomsUnread, funZone: anonCount });
+    } catch (_) {}
   }
 
   if (loading && !profile) {
@@ -71,6 +108,13 @@ export default function HomeScreen({ navigation }) {
           <View style={styles.navActions}>
             <TouchableOpacity onPress={() => navigation.navigate('Requests')} style={styles.inboxBtn}>
               <Text style={styles.inboxText}>{t('inbox')} 📥</Text>
+              {badges.inbox > 0 && (
+                <View style={styles.inboxBadge}>
+                  <Text style={styles.inboxBadgeText}>
+                    {badges.inbox > 99 ? '99+' : badges.inbox}
+                  </Text>
+                </View>
+              )}
             </TouchableOpacity>
 
             <TouchableOpacity
@@ -245,6 +289,13 @@ export default function HomeScreen({ navigation }) {
             onPress={() => navigation.navigate('StudyRooms')}
             delay={420}
           >
+            {badges.studyRooms > 0 && (
+              <View style={styles.cardBadge}>
+                <Text style={styles.cardBadgeText}>
+                  {badges.studyRooms > 99 ? '99+' : badges.studyRooms}
+                </Text>
+              </View>
+            )}
             <Text style={styles.cardIcon}>📚</Text>
             <Text style={[styles.cardTitle, { color: theme.text }]}>Study Rooms</Text>
             <Text style={[styles.cardSubtitle, { color: theme.subText }]}>Join group study chats</Text>
@@ -267,6 +318,13 @@ export default function HomeScreen({ navigation }) {
             onPress={() => navigation.navigate('FunZone')}
             delay={540}
           >
+            {badges.funZone > 0 && (
+              <View style={styles.cardBadge}>
+                <Text style={styles.cardBadgeText}>
+                  {badges.funZone > 99 ? '99+' : badges.funZone}
+                </Text>
+              </View>
+            )}
             <Text style={styles.cardIcon}>🎉</Text>
             <Text style={[styles.cardTitle, { color: theme.text }]}>Fun Zone</Text>
             <Text style={[styles.cardSubtitle, { color: theme.subText }]}>Memes & anonymous</Text>
@@ -290,9 +348,16 @@ const styles = StyleSheet.create({
   navActions: { flexDirection: 'row', alignItems: 'center' },
   inboxBtn: {
     backgroundColor: '#f3e8ff', paddingVertical: 6, paddingHorizontal: 12,
-    borderRadius: 15, marginRight: 10,
+    borderRadius: 15, marginRight: 10, position: 'relative',
   },
   inboxText: { color: '#8b5cf6', fontSize: 12, fontWeight: 'bold' },
+  inboxBadge: {
+    position: 'absolute', top: -6, right: -6,
+    backgroundColor: '#dc2626', minWidth: 20, height: 20, borderRadius: 10,
+    justifyContent: 'center', alignItems: 'center',
+    paddingHorizontal: 5, borderWidth: 2, borderColor: '#ffffff',
+  },
+  inboxBadgeText: { color: '#fff', fontSize: 10, fontWeight: 'bold' },
   settingsBtn: {
     width: 36, height: 36, borderRadius: 18, backgroundColor: '#f1f5f9',
     justifyContent: 'center', alignItems: 'center',
@@ -336,7 +401,15 @@ const styles = StyleSheet.create({
     width: '48%', padding: 20, borderRadius: 20, marginBottom: 15,
     shadowColor: '#000', shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.05, shadowRadius: 5, elevation: 3,
+    position: 'relative',
   },
+  cardBadge: {
+    position: 'absolute', top: 10, right: 10,
+    backgroundColor: '#dc2626', minWidth: 22, height: 22, borderRadius: 11,
+    justifyContent: 'center', alignItems: 'center',
+    paddingHorizontal: 6, zIndex: 2,
+  },
+  cardBadgeText: { color: '#fff', fontSize: 11, fontWeight: 'bold' },
   cardIcon: { fontSize: 32, marginBottom: 15 },
   cardTitle: { fontSize: 16, fontWeight: 'bold', marginBottom: 5 },
   cardSubtitle: { fontSize: 12 },

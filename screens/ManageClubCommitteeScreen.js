@@ -6,6 +6,7 @@ import {
 } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import { supabase } from '../lib/supabase';
+import { calculateAcademicStatus } from '../lib/academicStatus';
 
 const ROLES = [
   { key: 'advisor', label: '👨‍🏫 Advisor' },
@@ -23,14 +24,12 @@ export default function ManageClubCommitteeScreen({ route, navigation }) {
   const [currentUserId, setCurrentUserId] = useState(null);
   const [myProfile, setMyProfile] = useState(null);
 
-  // Existing member role modal
   const [roleModalVisible, setRoleModalVisible] = useState(false);
   const [selectedMember, setSelectedMember] = useState(null);
 
-  // Add advisor/president modal
   const [addModalVisible, setAddModalVisible] = useState(false);
-  const [addRoleTarget, setAddRoleTarget] = useState('advisor'); // 'advisor' | 'president'
-  const [addTab, setAddTab] = useState('existing'); // existing | email
+  const [addRoleTarget, setAddRoleTarget] = useState('advisor');
+  const [addTab, setAddTab] = useState('existing');
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState([]);
   const [searching, setSearching] = useState(false);
@@ -63,7 +62,9 @@ export default function ManageClubCommitteeScreen({ route, navigation }) {
         .select(`
           *,
           user:user_id (
-            full_name, username, email, faculty, account_type, role, avatar_url
+            full_name, username, email, faculty, department, account_type, role,
+            academic_badge, admission_year, degree_duration_years, semester_duration_months,
+            avatar_url
           )
         `)
         .eq('club_id', club.id)
@@ -99,6 +100,72 @@ export default function ManageClubCommitteeScreen({ route, navigation }) {
   const allowedRoleOptions = canAssignAllRoles
     ? ROLES
     : ROLES.filter((r) => ['advisor', 'president'].includes(r.key));
+
+  // ===== 📤 EXPORT MEMBERS =====
+  async function exportMembers() {
+    if (!members || members.length === 0) {
+      return Alert.alert('No Members', 'There are no approved members to export yet.');
+    }
+
+    const roleOrder = ['advisor', 'president', 'general_secretary', 'committee', 'member'];
+    const roleLabels = {
+      advisor: '👨‍🏫 Advisor',
+      president: '👑 President',
+      general_secretary: '📝 General Secretary',
+      committee: '🛡️ Committee Member',
+      member: '👤 Member',
+    };
+
+    const sorted = [...members].sort((a, b) => {
+      const ra = roleOrder.indexOf((a.role || 'member').toLowerCase());
+      const rb = roleOrder.indexOf((b.role || 'member').toLowerCase());
+      return ra - rb;
+    });
+
+    const committee = sorted.filter(m => (m.role || 'member').toLowerCase() !== 'member');
+    const general = sorted.filter(m => (m.role || 'member').toLowerCase() === 'member');
+
+    const formatMember = (m, index) => {
+      const u = m.user || {};
+      const name = u.full_name || u.username || 'Unknown';
+      const username = u.username ? ` (@${u.username})` : '';
+      const roleKey = (m.role || 'member').toLowerCase();
+      const rolePrefix = roleKey !== 'member' ? `${roleLabels[roleKey] || '👤 Member'} — ` : '';
+      const badge = calculateAcademicStatus(u);
+      const faculty = u.department || u.faculty || u.account_type || 'N/A';
+      const batch = u.admission_year ? `Batch ${u.admission_year}` : '';
+      const badgeStr = badge?.badgeLabel || '';
+      const details = [faculty, batch, badgeStr].filter(Boolean).join(' • ');
+      return `${index}. ${rolePrefix}${name}${username}\n   📚 ${details}`;
+    };
+
+    let text = `🏛️ ${club.name} — Member Directory\n`;
+    text += `📅 Exported: ${new Date().toLocaleDateString()}\n`;
+    text += `👥 Total Approved Members: ${members.length}\n\n`;
+
+    if (committee.length > 0) {
+      text += `🛡️ COMMITTEE & ADVISORS (${committee.length})\n`;
+      committee.forEach((m, i) => { text += formatMember(m, i + 1) + '\n'; });
+      text += `\n`;
+    }
+
+    if (general.length > 0) {
+      text += `👥 GENERAL MEMBERS (${general.length})\n`;
+      general.forEach((m, i) => { text += formatMember(m, i + 1) + '\n'; });
+      text += `\n`;
+    }
+
+    text += `— Exported via Campus Bonding`;
+
+    try {
+      await Share.share({
+        title: `${club.name} — Member List`,
+        message: text,
+      });
+    } catch (e) {
+      Alert.alert('Share Error', e.message);
+    }
+  }
 
   function openAddModal(role) {
     setAddRoleTarget(role);
@@ -146,7 +213,7 @@ export default function ManageClubCommitteeScreen({ route, navigation }) {
   async function assignExistingRole(targetUser) {
     try {
       setSubmitting(true);
-      const role = addRoleTarget; // 'advisor' or 'president'
+      const role = addRoleTarget;
       const existing = members.find((m) => m.user_id === targetUser.id);
 
       if (existing && existing.role === role) {
@@ -210,7 +277,6 @@ export default function ManageClubCommitteeScreen({ route, navigation }) {
         Alert.alert('Assigned ✅', `Existing user with this email has been assigned as ${addRoleTarget === 'president' ? 'President' : 'Advisor'}.`);
         fetchData();
       } else {
-        // Invitation created — show send options
         const inv = {
           email,
           full_name: nameInput.trim() || null,
@@ -357,7 +423,9 @@ export default function ManageClubCommitteeScreen({ route, navigation }) {
           <Text style={styles.backBtnText}>← Back</Text>
         </TouchableOpacity>
         <Text style={styles.headerTitle} numberOfLines={1}>Manage Committee</Text>
-        <View style={{ width: 40 }} />
+        <TouchableOpacity onPress={exportMembers} style={styles.exportHeaderBtn}>
+          <Text style={styles.exportHeaderText}>📤</Text>
+        </TouchableOpacity>
       </View>
 
       <ScrollView contentContainerStyle={{ paddingBottom: 40 }}>
@@ -442,6 +510,11 @@ export default function ManageClubCommitteeScreen({ route, navigation }) {
           </View>
         )}
 
+        {/* Export Members Button */}
+        <TouchableOpacity style={styles.exportBtn} onPress={exportMembers}>
+          <Text style={styles.exportBtnText}>📤 Export Members List (Share)</Text>
+        </TouchableOpacity>
+
         {/* Members List */}
         <Text style={styles.sectionTitle}>👥 Club Members ({members.length})</Text>
         {members.length === 0 ? (
@@ -451,7 +524,7 @@ export default function ManageClubCommitteeScreen({ route, navigation }) {
         )}
       </ScrollView>
 
-      {/* Role Picker Modal (existing member) */}
+      {/* Role Picker Modal */}
       <Modal
         visible={roleModalVisible}
         animationType="slide"
@@ -626,6 +699,8 @@ const styles = StyleSheet.create({
   backBtn: { padding: 5 },
   backBtnText: { fontSize: 16, color: '#8b5cf6', fontWeight: 'bold' },
   headerTitle: { fontSize: 18, fontWeight: 'bold', color: '#1e293b', flex: 1, textAlign: 'center' },
+  exportHeaderBtn: { padding: 5 },
+  exportHeaderText: { fontSize: 20 },
   loader: { flex: 1, justifyContent: 'center', alignItems: 'center' },
 
   advisorPanel: {
@@ -690,6 +765,22 @@ const styles = StyleSheet.create({
     marginRight: 6,
   },
   inviteActionText: { fontSize: 12, fontWeight: 'bold', color: '#92400e' },
+
+  exportBtn: {
+    backgroundColor: '#8b5cf6',
+    marginHorizontal: 15,
+    marginTop: 10,
+    marginBottom: 6,
+    paddingVertical: 13,
+    borderRadius: 12,
+    alignItems: 'center',
+    shadowColor: '#8b5cf6',
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.25,
+    shadowRadius: 6,
+    elevation: 4,
+  },
+  exportBtnText: { color: '#fff', fontWeight: 'bold', fontSize: 15 },
 
   sectionTitle: {
     fontSize: 16,

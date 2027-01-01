@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { 
   StyleSheet, Text, View, SafeAreaView, TouchableOpacity, 
-  Alert, ActivityIndicator, Platform, ScrollView, Modal, TextInput, Switch 
+  Alert, ActivityIndicator, Platform, ScrollView, Modal, TextInput, Switch, Share 
 } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import { supabase } from '../lib/supabase';
@@ -68,7 +68,7 @@ export default function ClubDetailsScreen({ route, navigation }) {
         .select(`
           *,
           user:user_id (
-            full_name, username, faculty, account_type, academic_badge,
+            full_name, username, faculty, department, account_type, academic_badge,
             admission_year, degree_duration_years, semester_duration_months
           )
         `)
@@ -104,7 +104,7 @@ export default function ClubDetailsScreen({ route, navigation }) {
         setPendingCount(count || 0);
       }
 
-      // Load notices (RLS enforces access)
+      // Load notices
       const { data: noticesData } = await supabase
         .from('club_notices')
         .select(`
@@ -123,6 +123,70 @@ export default function ClubDetailsScreen({ route, navigation }) {
       Alert.alert('Error', error.message);
     } finally {
       setLoading(false);
+    }
+  }
+
+  // ===== 📤 EXPORT MEMBERS =====
+  async function exportMembers() {
+    if (!members || members.length === 0) {
+      return Alert.alert('No Members', 'There are no approved members to export yet.');
+    }
+
+    const roleOrder = ['advisor', 'president', 'general_secretary', 'committee', 'member'];
+    const roleLabels = {
+      advisor: '👨‍🏫 Advisor',
+      president: '👑 President',
+      general_secretary: '📝 General Secretary',
+      committee: '🛡️ Committee Member',
+      member: '👤 Member',
+    };
+
+    const sorted = [...members].sort((a, b) => {
+      const ra = roleOrder.indexOf((a.role || 'member').toLowerCase());
+      const rb = roleOrder.indexOf((b.role || 'member').toLowerCase());
+      return ra - rb;
+    });
+
+    const committee = sorted.filter(m => (m.role || 'member').toLowerCase() !== 'member');
+    const general = sorted.filter(m => (m.role || 'member').toLowerCase() === 'member');
+
+    const formatMember = (m, index) => {
+      const u = m.user || {};
+      const name = u.full_name || u.username || 'Unknown';
+      const username = u.username ? ` (@${u.username})` : '';
+      const roleKey = (m.role || 'member').toLowerCase();
+      const rolePrefix = roleKey !== 'member' ? `${roleLabels[roleKey] || '👤 Member'} — ` : '';
+      const badge = calculateAcademicStatus(u);
+      const faculty = u.department || u.faculty || u.account_type || 'N/A';
+      const batch = u.admission_year ? `Batch ${u.admission_year}` : '';
+      const badgeStr = badge?.badgeLabel || '';
+      const details = [faculty, batch, badgeStr].filter(Boolean).join(' • ');
+      return `${index}. ${rolePrefix}${name}${username}\n   📚 ${details}`;
+    };
+
+    let text = `🏛️ ${club.name} — Member Directory\n`;
+    text += `📅 Exported: ${new Date().toLocaleDateString()}\n`;
+    text += `👥 Total Approved Members: ${members.length}\n\n`;
+
+    if (committee.length > 0) {
+      text += `🛡️ COMMITTEE & ADVISORS (${committee.length})\n`;
+      committee.forEach((m, i) => { text += formatMember(m, i + 1) + '\n'; });
+      text += `\n`;
+    }
+    if (general.length > 0) {
+      text += `👥 GENERAL MEMBERS (${general.length})\n`;
+      general.forEach((m, i) => { text += formatMember(m, i + 1) + '\n'; });
+      text += `\n`;
+    }
+    text += `— Exported via Campus Bonding`;
+
+    try {
+      await Share.share({
+        title: `${club.name} — Member List`,
+        message: text,
+      });
+    } catch (e) {
+      Alert.alert('Share Error', e.message);
     }
   }
 
@@ -333,10 +397,18 @@ export default function ClubDetailsScreen({ route, navigation }) {
                 </Text>
               </TouchableOpacity>
             )}
+            <TouchableOpacity
+              style={[styles.manageCommitteeBtn, { marginTop: 8, borderColor: '#8b5cf6', backgroundColor: '#8b5cf6' }]}
+              onPress={exportMembers}
+            >
+              <Text style={[styles.manageCommitteeBtnText, { color: '#fff' }]}>
+                📤 Export Members List (Share)
+              </Text>
+            </TouchableOpacity>
           </View>
         )}
 
-        {/* Club Chat Button (approved member / creator / super admin) */}
+        {/* Club Chat Button */}
         {canSeeChat && (
           <TouchableOpacity
             style={styles.clubChatBtn}
